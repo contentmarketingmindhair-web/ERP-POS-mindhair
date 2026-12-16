@@ -5,9 +5,20 @@
   const baht = (n) => Number(n).toLocaleString("th-TH", { maximumFractionDigits: 2 });
   const k = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "k" : String(n));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const cust = (id) => D.customers.find((c) => c.id === id);
-  const sty = (id) => D.stylists.find((s) => s.id === id);
-  const hhmm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${h % 1 ? "30" : "00"}`;
+  const WALK = { id: null, name: "ลูกค้า Walk-in", phone: "-", points: 0, bills: 0, tier: "ทั่วไป", pdpa: true, note: "" };
+  const cust = (id) => (id ? (D.custById ? D.custById(id) : D.customers.find((c) => c.id === id)) : undefined);
+  const custOr = (id) => cust(id) || WALK;
+  const sty = (id) => D.stylists.find((s) => s.id === id) || { id, nick: id || "-", level: "" };
+  const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+  const thd = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${String((+y + 543) % 100).padStart(2, "0")}`; };
+  const thLong = (iso) => { const t = new Date(iso.slice(0, 10) + "T00:00:00"); return `${["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสฯ", "ศุกร์", "เสาร์"][t.getDay()]} ${t.getDate()} ${MON[t.getMonth()]} ${(t.getFullYear() + 543) % 100}`; };
+  const addDays = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const PAYM = { CASH: "เงินสด", TRANSFER: "โอนเงิน", CREDIT_CARD: "บัตรเครดิต", QR: "QR", EWALLET: "e-Wallet" };
+  const CATN = { PERM: "ยืด / ดัด", TREATMENT: "ทรีทเมนต์", COLOR: "ทำสี", STYLE: "สระ-ไดร์", CUT: "ตัดผม", OTHER: "อื่น ๆ", RETAIL: "สินค้า", ADDON: "บริการเสริม", PERK: "สิทธิพิเศษ" };
+  const brName = (code) => (D.branches.find((b) => b.code === code) || { name: code }).name;
+  const nowH0 = () => { const t = (D.generatedAt || "2026-12-16 14:19").slice(11); return +t.slice(0, 2) + +t.slice(3, 5) / 60; };
+  const hhmm = (h) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 
   // ---------- สถานะภาษาไทย (แทน BELOW_MIN / PENDING / CHECKED_IN ฯลฯ) ----------
   const APPT = {
@@ -22,7 +33,7 @@
   const ROLES = {
     owner: { name: "เจ้าของ / ผู้บริหาร", who: "Owner", branch: "ALL" },
     cashier: { name: "แคชเชียร์ / หัวหน้าสาขา", who: "แคชเชียร์ NGW", branch: "NGW" },
-    stylist: { name: "ช่าง", who: "เปิ้ล (Master)", branch: "NGW" },
+    stylist: { name: "ช่าง", who: "ช่าง (ตัวอย่าง)", branch: "NGW" },
   };
   const NAV = [
     { group: "หน้าร้าน", items: [
@@ -55,10 +66,11 @@
     branch: "ALL",
     range: "7d",
     // POS
-    posAppt: "q4", posCust: "C02552", posCat: "color", cart: [{ id: "c1", name: "ทำสี ผมสั้น", price: 1200, qty: 1 }],
-    posStylist: "s3", posAssist: "a2", pay: null, coupon: null, pdpa: false,
+    posAppt: null, posCust: null, posCat: "perm", cart: [],
+    posStylist: "", posAssist: "", pay: null, coupon: null, pdpa: false,
+    posView: "new", histQ: "", histRange: "all", histPage: 0,
     // others
-    custQ: "", custFilter: "all", custSel: "C02528",
+    custQ: "", custFilter: "all", custSel: null, custPage: 0,
     stockQ: "", stockFilter: "low",
     apTab: "leave", leaveTab: "pending",
     clockedIn: false,
@@ -67,6 +79,7 @@
 
   // ---------- render ----------
   function render() {
+    window.MH_BRANCH = S.branch;
     const route = (location.hash.replace("#/", "") || HOME[S.role]).split("?")[0];
     const allowed = NAV.flatMap((g) => g.items).filter((i) => i.roles.includes(S.role)).map((i) => i.id);
     const page = allowed.includes(route) ? route : HOME[S.role];
@@ -76,7 +89,7 @@
         <div class="main">
           <div class="demo-bar">🔍 ต้นแบบสำหรับทดลอง · ดูในมุมของ
             <select data-change="role">${Object.entries(ROLES).map(([r, v]) => `<option value="${r}" ${r === S.role ? "selected" : ""}>${v.name}</option>`).join("")}</select>
-            <span style="opacity:.7">เมนูจะเปลี่ยนตามตำแหน่ง · ข้อมูลทั้งหมดเป็นตัวอย่าง</span>
+            <span style="opacity:.7">ข้อมูลจริงจากระบบเดิม ณ ${D.generatedAt ? thd(D.generatedAt) + " " + D.generatedAt.slice(11) : "-"} น. · ชื่อและเบอร์ลูกค้าปิดบางส่วน · กดอะไรก็ไม่กระทบระบบจริง</span>
           </div>
           <header class="topbar">
             <button class="btn ghost menu-btn" data-action="nav" aria-label="เปิดเมนู">☰</button>
@@ -123,72 +136,157 @@
   }
 
   function branchPicker() {
-    if (S.role === "stylist") return `<span class="pill muted">สาขางามวงศ์วาน</span>`;
+    if (S.role === "stylist") return `<span class="pill muted">สาขา${brName("NGW")}</span>`;
     const list = S.role === "owner" ? D.branches : D.branches.filter((b) => b.code === "NGW");
     return `<select class="select branch-select" data-change="branch" aria-label="เลือกสาขา">
       ${list.map((b) => `<option value="${b.code}" ${b.code === S.branch ? "selected" : ""}>📍 ${b.code === "ALL" ? b.name : `${b.name} (${b.code})`}</option>`).join("")}
     </select>`;
   }
-  const branchLabel = () => (S.branch === "ALL" ? "ทุกสาขา" : "สาขา" + D.branches.find((b) => b.code === S.branch).name);
+  const myName = () => (D.stylists.find((x) => x.role === "ช่าง" && !x.billsOnly && x.id !== "ยังไม่ระบุช่าง") || {}).id;
+  const branchLabel = () => (S.branch === "ALL" ? "ทุกสาขา" : "สาขา" + brName(S.branch));
 
   // ================= PAGES =================
   const PAGES = {};
 
   // ---------- ภาพรวม ----------
   PAGES.dashboard = () => {
-    const f = S.branch === "ALL" ? 1 : 0.37;
-    const sum = D.salesWeek.reduce((a, b) => a + b.v, 0) * f;
-    const max = Math.max(...D.salesWeek.map((d) => d.v));
+    const today = D.today;
+    const RANGES = { today: ["วันนี้", 1], "7d": ["7 วัน", 7], "30d": ["30 วัน", 30], month: ["เดือนนี้", 0], all: ["ทั้งหมด", 0] };
+    const from = S.range === "month" ? today.slice(0, 8) + "01" : S.range === "all" ? "2000-01-01" : addDays(today, -(RANGES[S.range][1] - 1));
+    const all = D.billsIn().filter((b) => b.paid);
+    const rows = all.filter((b) => b.date >= from && b.date <= today);
+    const days = Math.round((Date.parse(today) - Date.parse(from)) / 864e5) + 1;
+    const prev = all.filter((b) => b.date >= addDays(from, -days) && b.date < from);
+    const sum = rows.reduce((a, b) => a + b.total, 0), psum = prev.reduce((a, b) => a + b.total, 0);
+    const delta = (a, b) => (b ? Math.round(((a - b) / b) * 100) : null);
+    const dS = S.range === "all" ? null : delta(sum, psum), dB = S.range === "all" ? null : delta(rows.length, prev.length);
+    const custs = new Set(rows.map((b) => b.cust).filter(Boolean));
+    const newC = [...custs].filter((id) => { const h = D.custBills(id); return h.length && h[h.length - 1].date >= from; }).length;
     const lowStock = D.stock.filter((s) => s.qty < s.min).length;
-    const pending = D.leaves.filter((l) => l.status === "pending").length;
-    const bars = (rows) => {
-      const m = Math.max(...rows.map((r) => r.v)); const t = rows.reduce((a, b) => a + b.v, 0);
-      return `<div class="bar-list">${rows.map((r) => `<div class="bar-row"><span>${r.name}</span><div class="bar-track"><div class="bar-fill" style="width:${(r.v / m) * 100}%"></div></div><span class="num r" style="text-align:right">${baht(Math.round(r.v * f))} <span class="faint">${Math.round((r.v / t) * 100)}%</span></span></div>`).join("")}</div>`;
+    const pending = D.leaves.filter((l) => l.status === "pending" && (S.branch === "ALL" || l.branch === S.branch)).length;
+    const unpaid = D.billsIn().filter((b) => !b.paid).length;
+    const group = (f, val = (b) => b.total) => { const m = new Map(); rows.forEach((b) => [].concat(f(b)).forEach(([k2, v]) => k2 && m.set(k2, (m.get(k2) || 0) + v))); return [...m].map(([name, v]) => ({ name, v })).sort((a, b) => b.v - a.v); };
+    // กราฟ: ≤31 วันแสดงรายวัน มากกว่านั้นรวมรายสัปดาห์
+    const first = S.range === "all" ? (all.length ? all[all.length - 1].date : today) : from;
+    const span = Math.round((Date.parse(today) - Date.parse(first)) / 864e5) + 1;
+    const step = span > 31 ? 7 : 1, n = Math.ceil(span / step);
+    const pts = Array.from({ length: n }, (_, i) => { const s0 = addDays(first, i * step), s1 = addDays(s0, step - 1); const t = new Date(s0 + "T00:00:00"); return { d: step === 1 ? (n <= 7 ? `${DOW[t.getDay()]} ${t.getDate()}` : `${t.getDate()}`) : `${t.getDate()} ${MON[t.getMonth()]}`, v: rows.filter((b) => b.date >= s0 && b.date <= s1).reduce((a, b) => a + b.total, 0) }; });
+    const max = Math.max(1, ...pts.map((d) => d.v));
+    const bars = (list) => {
+      if (!list.length) return `<div class="empty">ยังไม่มีข้อมูลช่วงนี้</div>`;
+      const m = list[0].v, t = list.reduce((a, b) => a + b.v, 0);
+      return `<div class="bar-list">${list.map((r) => `<div class="bar-row"><span>${r.name}</span><div class="bar-track"><div class="bar-fill" style="width:${(r.v / m) * 100}%"></div></div><span class="num r" style="text-align:right">${baht(Math.round(r.v))} <span class="faint">${Math.round((r.v / t) * 100)}%</span></span></div>`).join("")}</div>`;
     };
+    const dl = (v, unit = "") => (v === null ? `<div class="faint">ข้อมูลตั้งแต่ 27 ส.ค. 69</div>` : `<div class="delta ${v >= 0 ? "up" : "down"}">${v >= 0 ? "▲" : "▼"} ${Math.abs(v)}%${unit} จาก ${days} วันก่อนหน้า</div>`);
+    const top = group((b) => [[b.stylist ? b.stylist + "|" + b.br : null, b.total]]).slice(0, 5);
     return `
       <div class="row" style="justify-content:space-between;margin-bottom:16px">
-        <div class="seg" role="tablist">${[["today", "วันนี้"], ["7d", "7 วัน"], ["30d", "30 วัน"], ["month", "เดือนนี้"]].map(([v, t]) => `<button class="${S.range === v ? "on" : ""}" data-action="range" data-v="${v}">${t}</button>`).join("")}</div>
-        <div class="faint">แสดง: <b>${branchLabel()}</b> · 10–16 ธ.ค. 69 · อัปเดตล่าสุด 14:19</div>
+        <div class="seg" role="tablist">${Object.entries(RANGES).map(([v, [t]]) => `<button class="${S.range === v ? "on" : ""}" data-action="range" data-v="${v}">${t}</button>`).join("")}</div>
+        <div class="faint">แสดง: <b>${branchLabel()}</b> · ${S.range === "all" ? "27 ส.ค. – " : thd(from) + " – "}${thd(today)} · อัปเดต ${D.generatedAt.slice(11)} น.</div>
       </div>
 
       <div class="grid g-4">
-        <div class="card kpi"><div class="label">ยอดขาย</div><div class="value num">฿${baht(Math.round(sum))}</div><div class="delta up">▲ 12% จาก 7 วันก่อน</div></div>
-        <div class="card kpi"><div class="label">จำนวนบิล</div><div class="value num">${Math.round(392 * f)}</div><div class="delta up">▲ 5% · เฉลี่ย ฿1,977/บิล</div></div>
-        <div class="card kpi"><div class="label">ลูกค้าใหม่</div><div class="value num">${Math.round(48 * f)}</div><div class="delta down">▼ 3% จาก 7 วันก่อน</div></div>
+        <div class="card kpi"><div class="label">ยอดขาย</div><div class="value num">฿${baht(sum)}</div>${dl(dS)}</div>
+        <div class="card kpi"><div class="label">จำนวนบิล</div><div class="value num">${baht(rows.length)}</div><div class="faint">เฉลี่ย ฿${baht(rows.length ? Math.round(sum / rows.length) : 0)}/บิล${dB === null ? "" : ` · ${dB >= 0 ? "▲" : "▼"} ${Math.abs(dB)}%`}</div></div>
+        <div class="card kpi"><div class="label">ลูกค้า (ไม่ซ้ำ)</div><div class="value num">${baht(custs.size)}</div><div class="faint">มาครั้งแรก ${baht(newC)} คน</div></div>
         <div class="card kpi alert"><div class="label">สต็อกต้องสั่ง</div><div class="value num">${lowStock} รายการ</div><a href="#/stock">ดูรายการ →</a></div>
       </div>
 
       <div class="grid g-3 mt">
         <div class="card span-2">
-          <div class="card-h"><h2>ยอดขายรายวัน</h2><span class="hint">${branchLabel()}</span></div>
-          <div class="card-b"><div class="chart">${D.salesWeek.map((d, i) => `<div class="col"><div class="colbar ${i === 6 ? "today" : ""}" style="height:${(d.v / max) * 85}%"><span class="num">${k(Math.round(d.v * f))}</span></div><div class="x">${d.d}</div></div>`).join("")}</div></div>
+          <div class="card-h"><h2>ยอดขาย${step === 1 ? "รายวัน" : "รายสัปดาห์"}</h2><span class="hint">${branchLabel()}</span></div>
+          <div class="card-b"><div class="chart">${pts.map((d, i) => `<div class="col"><div class="colbar ${i === pts.length - 1 ? "today" : ""}" style="height:${(d.v / max) * 85}%">${pts.length <= 16 ? `<span class="num">${k(Math.round(d.v))}</span>` : ""}</div><div class="x">${pts.length > 16 && i % 3 ? "" : d.d}</div></div>`).join("")}</div></div>
         </div>
         <div class="card">
           <div class="card-h"><h2>สิ่งที่ต้องทำวันนี้</h2></div>
           <div class="card-b" style="padding-top:4px">
-            <a class="todo" href="#/approvals"><span class="ico" style="background:var(--warn-soft)">📝</span><div><div class="t">คำร้องลารออนุมัติ</div><div class="faint">${pending} รายการ · เก่าสุด 2 วัน</div></div><span class="go">ดู →</span></a>
-            <a class="todo" href="#/approvals"><span class="ico" style="background:var(--info-soft)">💵</span><div><div class="t">เงินเดือน ธ.ค. รออนุมัติ</div><div class="faint">${D.payroll.length} คน · รวม ฿${baht(D.payroll.reduce((a, b) => a + b.net, 0))}</div></div><span class="go">ดู →</span></a>
-            <a class="todo" href="#/stock"><span class="ico" style="background:var(--bad-soft)">📦</span><div><div class="t">สินค้าหมด / ใกล้หมด</div><div class="faint">${lowStock} รายการ ใน 3 สาขา</div></div><span class="go">สั่งของ →</span></a>
-            <a class="todo" href="#/booking"><span class="ico" style="background:var(--ok-soft)">📅</span><div><div class="t">คิววันนี้</div><div class="faint">${D.appts.length} คิว · ไม่มา 1</div></div><span class="go">ดู →</span></a>
+            <a class="todo" href="#/approvals"><span class="ico" style="background:var(--warn-soft)">📝</span><div><div class="t">คำร้องลารออนุมัติ</div><div class="faint">${pending} รายการ</div></div><span class="go">ดู →</span></a>
+            <a class="todo" href="#/pos" data-action="toHist"><span class="ico" style="background:var(--bad-soft)">🧾</span><div><div class="t">บิลยังไม่ปิด</div><div class="faint">${unpaid} ใบ</div></div><span class="go">ดู →</span></a>
+            <a class="todo" href="#/stock"><span class="ico" style="background:var(--bad-soft)">📦</span><div><div class="t">สินค้าหมด / ใกล้หมด</div><div class="faint">${lowStock} รายการ</div></div><span class="go">สั่งของ →</span></a>
+            <a class="todo" href="#/booking"><span class="ico" style="background:var(--ok-soft)">📅</span><div><div class="t">คิววันนี้ · ${brName(D.oneBranch())}</div><div class="faint">${D.appts.length} คิว · ไม่มา ${D.appts.filter((a) => a.status === "noshow").length}</div></div><span class="go">ดู →</span></a>
           </div>
         </div>
       </div>
 
       <div class="grid g-2 mt">
-        ${S.branch === "ALL" ? `<div class="card"><div class="card-h"><h2>แยกตามสาขา</h2></div><div class="card-b">${bars(D.byBranch)}</div></div>` : ""}
-        <div class="card"><div class="card-h"><h2>ช่องทางชำระเงิน</h2></div><div class="card-b">${bars(D.byPay)}</div></div>
-        <div class="card"><div class="card-h"><h2>ประเภทบริการ</h2></div><div class="card-b">${bars(D.bySvc)}</div></div>
+        ${S.branch === "ALL" ? `<div class="card"><div class="card-h"><h2>แยกตามสาขา</h2></div><div class="card-b">${bars(group((b) => [[brName(b.br), b.total]]))}</div></div>` : ""}
+        <div class="card"><div class="card-h"><h2>ช่องทางชำระเงิน</h2></div><div class="card-b">${bars(group((b) => b.pay.map((p) => [PAYM[p.method] || p.method, p.amt])))}</div></div>
+        <div class="card"><div class="card-h"><h2>ประเภทบริการ</h2></div><div class="card-b">${bars(group((b) => b.items.map((i) => [CATN[i.cat] || i.cat, i.amt])))}</div></div>
         <div class="card"><div class="card-h"><h2>ช่างยอดสูงสุด 5 อันดับ</h2></div>
           <div class="card-b"><table class="table rtable"><thead><tr><th>#</th><th>ช่าง</th><th>สาขา</th><th class="r">ยอดขาย</th></tr></thead><tbody>
-            ${D.topStylists.map((s, i) => `<tr><td>${i + 1}</td><td>${s.name}</td><td>${s.branch}</td><td class="r num">฿${baht(s.v)}</td></tr>`).join("")}
+            ${top.map((s2, i) => `<tr><td>${i + 1}</td><td>${s2.name.split("|")[0]}</td><td>${s2.name.split("|")[1]}</td><td class="r num">฿${baht(s2.v)}</td></tr>`).join("") || `<tr><td colspan="4"><div class="empty">ยังไม่มีข้อมูล</div></td></tr>`}
           </tbody></table></div></div>
       </div>
       <div class="row end mt"><button class="btn">⬇ ส่งออก Excel</button><button class="btn">🖨 พิมพ์รายงาน</button></div>`;
   };
 
+  // ---------- POS: แท็บ เปิดบิลใหม่ / ประวัติบิล ----------
+  const posTabs = () => {
+    const n = D.billsIn().length;
+    return `<div class="tabs" style="margin-bottom:14px"><button class="${S.posView === "new" ? "on" : ""}" data-action="posView" data-v="new">🧾 เปิดบิลใหม่</button><button class="${S.posView === "history" ? "on" : ""}" data-action="posView" data-v="history">📚 ประวัติบิลย้อนหลัง <span class="count">${baht(n)}</span></button></div>`;
+  };
+  const PER = 50;
+  function histRows() {
+    const q = S.histQ.trim().toLowerCase(), qd = q.replace(/\D/g, "");
+    const today = D.today;
+    const from = { today: today, "7d": addDays(today, -6), "30d": addDays(today, -29), all: "", unpaid: "" }[S.histRange];
+    return D.billsIn().filter((b) => {
+      if (S.histRange === "unpaid" ? b.paid : from && b.date < from) return false;
+      if (!q) return true;
+      const c = b.cust ? cust(b.cust) : null;
+      return b.no.toLowerCase().includes(q) || (b.stylist || "").toLowerCase().includes(q) || (c && (c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || (qd.length >= 3 && c.phone.replace(/\D/g, "").endsWith(qd)))) || b.items.some((i) => i.name.toLowerCase().includes(q));
+    });
+  }
+  function posHistory() {
+    const rows = histRows();
+    const pages = Math.max(1, Math.ceil(rows.length / PER));
+    const pg = Math.min(S.histPage, pages - 1);
+    const view = rows.slice(pg * PER, pg * PER + PER);
+    const sum = rows.filter((b) => b.paid).reduce((a, b) => a + b.total, 0);
+    return `
+      <div class="card"><div class="card-b">
+        <div class="row" style="margin-bottom:12px">
+          <input class="input" style="flex:1;min-width:220px" placeholder="🔍 เลขที่บิล · 4 ตัวท้ายเบอร์ · ชื่อลูกค้า · ช่าง · บริการ" value="${esc(S.histQ)}" data-input="histQ">
+          <div class="seg">${[["today", "วันนี้"], ["7d", "7 วัน"], ["30d", "30 วัน"], ["all", "ทั้งหมด"], ["unpaid", "ยังไม่ปิด"]].map(([v, t]) => `<button class="${S.histRange === v ? "on" : ""}" data-action="histRange" data-v="${v}">${t}</button>`).join("")}</div>
+        </div>
+        <div class="row" style="gap:18px;margin-bottom:12px"><span><span class="faint">พบ</span> <b class="num">${baht(rows.length)}</b> <span class="faint">บิล · ${branchLabel()}</span></span><span><span class="faint">ยอดรวม (ชำระแล้ว)</span> <b class="num">฿${baht(sum)}</b></span></div>
+        <div class="table-wrap"><table class="table rtable">
+          <thead><tr><th>เลขที่บิล</th><th>วัน-เวลา</th>${S.branch === "ALL" ? "<th>สาขา</th>" : ""}<th>ลูกค้า</th><th>รายการ</th><th>ช่าง</th><th>ชำระ</th><th class="r">ยอด</th></tr></thead>
+          <tbody>${view.map((b) => {
+            const c = b.cust ? cust(b.cust) : null;
+            return `<tr class="click" data-action="openBill" data-v="${b.no}"><td><b class="num">${b.no}</b>${b.paid ? "" : ` ${pill(["ยังไม่ปิด", "bad"])}`}</td><td class="num">${thd(b.date)} ${b.time.slice(11)}</td>${S.branch === "ALL" ? `<td>${b.br}</td>` : ""}<td>${c ? `${c.name}<div class="faint">${c.phone}</div>` : `<span class="faint">ไม่ระบุ</span>`}</td><td>${esc(b.items[0]?.name || "-")}${b.items.length > 1 ? ` <span class="faint">+${b.items.length - 1}</span>` : ""}</td><td>${b.stylist || "-"}${b.assist ? `<div class="faint">ผช. ${b.assist}</div>` : ""}</td><td>${b.pay.map((p) => PAYM[p.method] || p.method).join(" + ") || "-"}</td><td class="r num"><b>฿${baht(b.total)}</b></td></tr>`;
+          }).join("") || `<tr><td colspan="8"><div class="empty">ไม่พบบิลที่ตรงกับเงื่อนไข</div></td></tr>`}</tbody>
+        </table></div>
+        <div class="row" style="justify-content:space-between;margin-top:12px"><span class="faint">หน้า ${pg + 1} / ${pages}</span><div class="row"><button class="btn sm" data-action="histPage" data-v="${pg - 1}" ${pg ? "" : "disabled"}>‹ ก่อนหน้า</button><button class="btn sm" data-action="histPage" data-v="${pg + 1}" ${pg < pages - 1 ? "" : "disabled"}>ถัดไป ›</button></div></div>
+      </div></div>`;
+  }
+  function billDrawer(no) {
+    return () => {
+      const b = D.bills.find((x) => x.no === no); const c = b.cust ? cust(b.cust) : null;
+      return `<div class="overlay" data-action="close"><div class="drawer" data-stop>
+        <div class="drawer-h"><h3 class="num">${b.no}</h3>${b.paid ? pill(["ชำระแล้ว", "ok"]) : pill(["ยังไม่ปิดบิล", "bad"])}<button class="btn ghost" style="margin-left:auto" data-action="close">✕</button></div>
+        <div class="drawer-b">
+          <dl class="dl"><dt>วัน-เวลา</dt><dd>${thLong(b.date)} · ${b.time.slice(11)} น.</dd><dt>สาขา</dt><dd>${brName(b.br)}</dd><dt>ลูกค้า</dt><dd>${c ? `${c.name} · ${c.phone}` : "ไม่ระบุ"}</dd><dt>ช่าง</dt><dd>${b.stylist || "-"}${b.assist ? ` · ผู้ช่วย ${b.assist}` : ""}</dd></dl>
+          <div class="mt">${b.items.map((i) => `<div class="cart-line"><div>${esc(i.name)}<div class="faint">${CATN[i.cat] || i.cat}${i.qty > 1 ? ` · ×${i.qty}` : ""}</div></div><b class="num">฿${baht(i.amt)}</b><span></span></div>`).join("")}</div>
+          <div style="margin-top:12px">
+            <div class="total"><span class="muted">รวม</span><span class="num">฿${baht(b.sub)}</span></div>
+            ${b.disc ? `<div class="total"><span class="muted">ส่วนลด</span><span class="num up">−฿${baht(b.disc)}</span></div>` : ""}
+            <div class="total grand"><span>ยอดชำระ</span><span class="num">฿${baht(b.total)}</span></div>
+            ${b.pay.map((p) => `<div class="total"><span class="muted">${PAYM[p.method] || p.method}</span><span class="num">฿${baht(p.amt)}</span></div>`).join("")}
+            ${b.pts ? `<div class="faint">ลูกค้าได้ +${b.pts} แต้ม</div>` : ""}
+          </div>
+        </div>
+        <div class="drawer-f"><button class="btn xl" style="flex:1" data-action="toast" data-msg="พิมพ์ใบเสร็จ (ตัวอย่าง)">🖨 พิมพ์ใบเสร็จ</button>${c ? `<button class="btn primary xl" style="flex:1" data-action="custGo" data-v="${c.id}">👤 ดูลูกค้า</button>` : ""}</div>
+      </div></div>`;
+    };
+  }
+
   // ---------- POS ----------
   PAGES.pos = () => {
+    if (S.posView === "history") return posTabs() + posHistory();
     const c = cust(S.posCust);
+    if (!S.posStylist || !D.stylists.some((x) => x.id === S.posStylist)) S.posStylist = (D.stylists.find((x) => x.role === "ช่าง" && x.id !== "ยังไม่ระบุช่าง") || {}).id || "";
+    const unpaid = D.billsIn().filter((b) => !b.paid).length;
     const sub = S.cart.reduce((a, b) => a + b.price * b.qty, 0);
     const disc = S.coupon ? S.coupon.v : 0;
     const total = Math.max(0, sub - disc);
@@ -198,7 +296,7 @@
     const queue = D.appts.slice().sort((a, b) => a.start - b.start);
     const waiting = queue.filter((q) => ["in", "done", "booked"].includes(q.status));
 
-    return `
+    return posTabs() + `
     <div class="pos">
       <!-- ซ้าย: คิววันนี้ -->
       <div class="card pos-queue">
@@ -208,7 +306,8 @@
           ${queue.filter((q) => ["in", "done"].includes(q.status)).map(qItem).join("")}
           <div class="faint" style="margin:14px 0 8px">นัดถัดไป</div>
           ${queue.filter((q) => q.status === "booked").map(qItem).join("")}
-          <div class="callout warn mt"><span>⚠️</span><div><b>บิลค้างจากวันก่อน 3 ใบ</b><br><a href="#/pos" data-action="toast" data-msg="เปิดรายการบิลค้าง (ตัวอย่าง)">ดูและปิดบิล →</a></div></div>
+          ${queue.length ? "" : `<div class="empty">ยังไม่มีคิววันนี้</div>`}
+          ${unpaid ? `<div class="callout warn mt"><span>⚠️</span><div><b>บิลยังไม่ปิด ${unpaid} ใบ</b><br><a href="#/pos" data-action="toHist">ดูและปิดบิล →</a></div></div>` : ""}
         </div>
       </div>
 
@@ -230,7 +329,7 @@
           </div>` : `
           <label class="faint" for="phone">ค้นหาลูกค้าด้วยเบอร์โทร</label>
           <div class="row"><input id="phone" class="input lg" style="flex:1" inputmode="tel" placeholder="08x-xxx-xxxx" data-input="phone"><button class="btn primary xl" data-action="findCust">ค้นหา</button></div>
-          <div class="faint mt">ไม่เจอ? <a href="#/pos" data-action="toast" data-msg="เปิดฟอร์มลูกค้าใหม่ (ตัวอย่าง)">+ ลงทะเบียนลูกค้าใหม่</a></div>`}
+          <div class="faint mt">ค้นด้วย 4 ตัวท้ายของเบอร์ได้ · ไม่เจอ? <a href="#/pos" data-action="toast" data-msg="เปิดฟอร์มลูกค้าใหม่ (ตัวอย่าง)">+ ลงทะเบียนลูกค้าใหม่</a></div>`}
         </div></div>
 
         <div class="card">
@@ -278,7 +377,7 @@
     </div>`;
   };
   function qItem(q) {
-    const c = cust(q.cust);
+    const c = custOr(q.cust);
     return `<button class="queue-item ${S.posAppt === q.id ? "on" : ""}" data-action="pickAppt" data-v="${q.id}">
       <span class="time num">${hhmm(q.start)}</span>
       <span class="who"><b>${c.name}</b><small>${q.svc} · ${sty(q.stylist).nick}</small></span>
@@ -289,21 +388,22 @@
   // ---------- จองคิว: มุมมองรายช่าง ----------
   PAGES.booking = () => {
     const H0 = 9, H1 = 21, span = H1 - H0;
-    const lanes = D.stylists.filter((s) => s.role === "ช่าง");
-    const nowH = 14.3;
+    const lanes = D.stylists.filter((s) => s.role === "ช่าง" && !s.billsOnly);
+    const nowH = nowH0();
+    const ch = {}; D.appts.forEach((a) => (ch[a.channel] = (ch[a.channel] || 0) + 1));
     const counts = Object.fromEntries(Object.keys(APPT).map((s) => [s, D.appts.filter((a) => a.status === s).length]));
     return `
       <div class="row" style="justify-content:space-between;margin-bottom:16px">
         <div class="row">
-          <button class="btn sm">‹</button><b style="font-size:18px">พุธ 16 ธ.ค. 69</b><button class="btn sm">›</button>
+          <button class="btn sm">‹</button><b style="font-size:18px">${thLong(D.today)}</b><button class="btn sm">›</button>
           <div class="seg"><button class="on">วัน</button><button>สัปดาห์</button><button>เดือน</button></div>
         </div>
         <button class="btn primary" data-action="newAppt">+ นัดใหม่</button>
       </div>
 
       <div class="grid g-4" style="margin-bottom:16px">
-        <div class="card kpi"><div class="label">คิววันนี้</div><div class="value num">${D.appts.length}</div><div class="faint">FB 4 · LINE 3 · โทร 1</div></div>
-        <div class="card kpi"><div class="label">มาแล้ว</div><div class="value num">${counts.in + counts.done}</div></div>
+        <div class="card kpi"><div class="label">คิววันนี้</div><div class="value num">${D.appts.length}</div><div class="faint">${Object.entries(ch).map(([a, b]) => a + " " + b).join(" · ") || "-"}</div></div>
+        <div class="card kpi"><div class="label">มาแล้ว</div><div class="value num">${counts.in + counts.done + counts.paid}</div></div>
         <div class="card kpi"><div class="label">ยังไม่มา</div><div class="value num">${counts.booked}</div></div>
         <div class="card kpi alert"><div class="label">ไม่มา</div><div class="value num">${counts.noshow}</div><a href="#/booking" data-action="toast" data-msg="ส่ง LINE เตือนลูกค้า (ตัวอย่าง)">ส่งข้อความหาลูกค้า →</a></div>
       </div>
@@ -314,13 +414,13 @@
         <div class="card-b timeline">
           <div class="tl-grid" style="grid-template-columns:140px repeat(${span}, 1fr)">
             <div></div>${Array.from({ length: span }, (_, i) => `<div class="tl-head">${String(H0 + i).padStart(2, "0")}:00</div>`).join("")}
-            ${lanes.map((s) => `
+            ${lanes.length ? "" : `<div class="empty" style="grid-column:1/-1">ยังไม่มีคิววันนี้ในสาขานี้</div>`}${lanes.map((s) => `
               <div class="tl-name">${s.nick}<small>${s.level}${s.off ? " · หยุดวันนี้" : ""}</small></div>
               <div class="tl-lane ${s.off ? "off" : ""}" style="grid-column: span ${span}">
                 ${nowH > H0 && nowH < H1 ? `<div class="now-line" style="left:${((nowH - H0) / span) * 100}%"></div>` : ""}
                 ${D.appts.filter((a) => a.stylist === s.id).map((a) => `
                   <div class="appt ${a.status}" style="left:${((a.start - H0) / span) * 100}%;width:${((a.end - a.start) / span) * 100}%" data-action="openAppt" data-v="${a.id}">
-                    <b>${cust(a.cust).name}</b>${hhmm(a.start)}–${hhmm(a.end)} · ${a.svc}
+                    <b>${custOr(a.cust).name}</b>${hhmm(a.start)}–${hhmm(a.end)} · ${a.svc}
                   </div>`).join("")}
                 ${s.off ? `<div class="faint" style="padding:20px">หยุด (อนุมัติแล้ว)</div>` : ""}
               </div>`).join("")}
@@ -334,28 +434,33 @@
   PAGES.customers = () => {
     const filters = [["all", "ทั้งหมด"], ["VIP", "VIP"], ["ประจำ", "ประจำ"], ["ใหม่", "ใหม่"], ["หายไปนาน", "หายไปนาน (60 วัน+)"]];
     const q = S.custQ.trim();
-    const rows = D.customers.filter((c) => (S.custFilter === "all" || c.tier === S.custFilter) && (!q || c.name.includes(q) || c.phone.replace(/-/g, "").includes(q.replace(/-/g, ""))));
-    const c = cust(S.custSel);
+    const qd = q.replace(/\D/g, "");
+    const all = D.customers.filter((c) => (S.branch === "ALL" || c.branch === S.branch) && (S.custFilter === "all" || c.tier === S.custFilter) && (!q || c.name.includes(q) || c.id.toLowerCase().includes(q.toLowerCase()) || (qd.length >= 3 && c.phone.replace(/\D/g, "").endsWith(qd))))
+      .sort((a, b) => b.bills - a.bills || b.points - a.points);
+    const pages = Math.max(1, Math.ceil(all.length / 50)), pg = Math.min(S.custPage, pages - 1);
+    const rows = all.slice(pg * 50, pg * 50 + 50);
+    const c = cust(S.custSel || rows[0]?.id);
+    const hist = c ? D.custBills(c.id) : [];
     return `
     <div class="split">
       <div class="card">
         <div class="card-b">
           <div class="row" style="margin-bottom:12px">
-            <input class="input" style="flex:1;min-width:200px" placeholder="🔍 ค้นหาชื่อ หรือ เบอร์โทร" value="${esc(S.custQ)}" data-input="custQ">
+            <input class="input" style="flex:1;min-width:200px" placeholder="🔍 ชื่อ · รหัสลูกค้า · 4 ตัวท้ายเบอร์" value="${esc(S.custQ)}" data-input="custQ">
             <button class="btn primary">+ ลูกค้าใหม่</button>
           </div>
           <div class="seg" style="margin-bottom:12px">${filters.map(([v, t]) => `<button class="${S.custFilter === v ? "on" : ""}" data-action="custFilter" data-v="${v}">${t}</button>`).join("")}</div>
           <div class="table-wrap"><table class="table rtable">
             <thead><tr><th>ลูกค้า</th><th>กลุ่ม</th><th class="r">แต้ม</th><th class="r">มาแล้ว</th><th>มาล่าสุด</th></tr></thead>
-            <tbody>${rows.map((r) => `<tr class="click ${r.id === S.custSel ? "sel" : ""}" data-action="custSel" data-v="${r.id}"><td><b>${r.name}</b><div class="faint">${r.phone.slice(0, 3)}-xxx-${r.phone.slice(-4)} · ${r.branch}</div></td><td>${pill([r.tier, r.tier === "VIP" ? "warn" : r.tier === "ใหม่" ? "info" : r.tier === "หายไปนาน" ? "bad" : "muted"])}</td><td class="r num">${r.points}</td><td class="r num">${r.bills} ครั้ง</td><td class="num">${r.last}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty">ไม่พบลูกค้า</div></td></tr>`}</tbody>
+            <tbody>${rows.map((r) => `<tr class="click ${r.id === c?.id ? "sel" : ""}" data-action="custSel" data-v="${r.id}"><td><b>${r.name}</b><div class="faint">${r.phone} · ${r.branch}</div></td><td>${pill([r.tier, r.tier === "VIP" ? "warn" : r.tier === "ใหม่" ? "info" : r.tier === "หายไปนาน" ? "bad" : "muted"])}</td><td class="r num">${r.points}</td><td class="r num">${r.bills} ครั้ง</td><td class="num">${r.last}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty">ไม่พบลูกค้า</div></td></tr>`}</tbody>
           </table></div>
-          <div class="row" style="justify-content:space-between;margin-top:12px"><span class="faint">แสดง ${rows.length} จาก 2,651 คน</span><div class="row"><button class="btn sm">‹ ก่อนหน้า</button><button class="btn sm">ถัดไป ›</button></div></div>
+          <div class="row" style="justify-content:space-between;margin-top:12px"><span class="faint">${baht(all.length)} คน · หน้า ${pg + 1}/${pages}</span><div class="row"><button class="btn sm" data-action="custPage" data-v="${pg - 1}" ${pg ? "" : "disabled"}>‹ ก่อนหน้า</button><button class="btn sm" data-action="custPage" data-v="${pg + 1}" ${pg < pages - 1 ? "" : "disabled"}>ถัดไป ›</button></div></div>
         </div>
       </div>
       ${c ? `<div class="card cust-detail">
         <div class="card-b">
           <div class="row"><div class="avatar" style="width:56px;height:56px;font-size:22px">${c.name.replace("คุณ", "").slice(0, 1)}</div>
-            <div style="flex:1"><b style="font-size:20px">${c.name}</b><div class="faint">${c.id} · ${c.phone}</div></div>
+            <div style="flex:1"><b style="font-size:20px">${c.name}</b><div class="faint">${c.id} · ${c.phone} · ยอดรวม ฿${baht(hist.reduce((a2, h) => a2 + h.total, 0))}</div></div>
             <button class="btn sm">✏️ แก้ไข</button></div>
           <div class="grid g-3 mt">
             <div class="card kpi" style="padding:12px"><div class="label">แต้ม</div><div class="value num" style="font-size:24px">${c.points}</div></div>
@@ -365,10 +470,9 @@
           ${c.note ? `<div class="callout warn mt">📌 ${esc(c.note)}</div>` : ""}
           <div class="tabs mt"><button class="on">ประวัติ</button><button>แบบประเมินผม</button><button>คูปอง / แต้ม</button></div>
           <table class="table rtable"><tbody>
-            <tr><td><b>ทำสี ผมยาว</b><div class="faint">15/11/69 · งามวงศ์วาน · ช่างเปิ้ล</div></td><td class="r num">฿2,200</td></tr>
-            <tr><td><b>ทรีทเมนต์ฟื้นฟู</b><div class="faint">20/09/69 · งามวงศ์วาน · ช่างลิน</div></td><td class="r num">฿500</td></tr>
-            <tr><td><b>ยืดโคนดัดปลาย</b><div class="faint">02/08/69 · เซ็นทรัลรามอินทรา · ช่างแอนนา</div></td><td class="r num">฿3,500</td></tr>
+            ${hist.slice(0, 20).map((h) => `<tr class="click" data-action="openBill" data-v="${h.no}"><td><b>${esc(h.items.map((i) => i.name).join(", ") || "-")}</b><div class="faint">${thd(h.date)} · ${brName(h.br)}${h.stylist ? " · ช่าง" + h.stylist : ""}</div></td><td class="r num">฿${baht(h.total)}</td></tr>`).join("") || `<tr><td><div class="empty">ยังไม่มีบิล (มีแค่คิวจอง)</div></td></tr>`}
           </tbody></table>
+          ${hist.length > 20 ? `<div class="faint">แสดง 20 จาก ${hist.length} บิล</div>` : ""}
           <div class="row mt"><button class="btn primary" onclick="location.hash='#/pos'">🧾 เปิดบิลให้ลูกค้านี้</button><button class="btn">📅 นัดคิว</button></div>
         </div></div>` : ""}
     </div>`;
@@ -380,7 +484,7 @@
     const rows = D.stock.filter((s) => {
       const st = stockState(s)[0];
       const f = S.stockFilter === "all" || (S.stockFilter === "low" && (st === "หมด" || st === "ใกล้หมด")) || (S.stockFilter === "over" && st === "เกินสต็อก");
-      return f && (!q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q));
+      return f && (!q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q) || s.br.toLowerCase() === q);
     });
     const low = D.stock.filter((s) => s.qty < s.min).length;
     return `
@@ -388,7 +492,7 @@
         <div class="card kpi alert"><div class="label">หมดแล้ว</div><div class="value num">${D.stock.filter((s) => s.qty === 0).length}</div></div>
         <div class="card kpi"><div class="label">ใกล้หมด</div><div class="value num">${D.stock.filter((s) => s.qty > 0 && s.qty < s.min).length}</div></div>
         <div class="card kpi"><div class="label">เกินสต็อก</div><div class="value num">${D.stock.filter((s) => s.qty > s.max).length}</div></div>
-        <div class="card kpi"><div class="label">ใช้ไป 7 วัน (ตัดจากบิลอัตโนมัติ)</div><div class="value num">${D.stock.reduce((a, b) => a + b.used7, 0)} ชิ้น</div></div>
+        <div class="card kpi"><div class="label">รายการทั้งหมด</div><div class="value num">${baht(D.stock.length)}</div><div class="faint">${branchLabel()}</div></div>
       </div>
       <div class="card"><div class="card-b">
         <div class="row" style="margin-bottom:12px">
@@ -399,9 +503,9 @@
         </div>
         <div class="table-wrap"><table class="table rtable">
           <thead><tr><th>รหัส</th><th>สินค้า</th><th>ประเภท</th><th>สถานะ</th><th class="r">คงเหลือ</th><th class="r">ขั้นต่ำ–สูงสุด</th><th class="r">ควรสั่ง</th><th></th></tr></thead>
-          <tbody>${rows.map((s) => {
+          <tbody>${rows.slice(0, 300).map((s) => {
             const need = s.qty < s.min ? s.max - s.qty : 0;
-            return `<tr><td class="faint">${s.code}</td><td><b>${s.name}</b></td><td>${s.cat}</td><td>${pill(stockState(s))}</td><td class="r num"><b>${s.qty}</b> ${s.unit}</td><td class="r num faint">${s.min}–${s.max}</td><td class="r num">${need ? `<b>${need}</b> ${s.unit}` : "—"}</td><td class="r"><button class="btn sm ghost">แก้ไข</button></td></tr>`;
+            return `<tr><td class="faint">${s.code}${S.branch === "ALL" ? `<div>${s.br}</div>` : ""}</td><td><b>${s.name}</b></td><td>${s.cat}</td><td>${pill(stockState(s))}</td><td class="r num"><b>${s.qty}</b> ${s.unit}</td><td class="r num faint">${s.min}–${s.max}</td><td class="r num">${need ? `<b>${need}</b> ${s.unit}` : "—"}</td><td class="r"><button class="btn sm ghost">แก้ไข</button></td></tr>`;
           }).join("") || `<tr><td colspan="8"><div class="empty">🎉 ไม่มีรายการในกลุ่มนี้</div></td></tr>`}</tbody>
         </table></div>
       </div></div>`;
@@ -409,12 +513,13 @@
 
   // ---------- รออนุมัติ (ลา + เงินเดือน รวมที่เดียว) ----------
   PAGES.approvals = () => {
-    const pend = D.leaves.filter((l) => l.status === "pending");
-    const list = D.leaves.filter((l) => (S.leaveTab === "pending" ? l.status === "pending" : l.status !== "pending"));
+    const mine = D.leaves.filter((l) => S.branch === "ALL" || l.branch === S.branch);
+    const pend = mine.filter((l) => l.status === "pending");
+    const list = mine.filter((l) => (S.leaveTab === "pending" ? l.status === "pending" : l.status !== "pending"));
     return `
       <div class="tabs">
         <button class="${S.apTab === "leave" ? "on" : ""}" data-action="apTab" data-v="leave">คำร้องลา / สลับวัน ${pend.length ? `<span class="count">${pend.length}</span>` : ""}</button>
-        <button class="${S.apTab === "payroll" ? "on" : ""}" data-action="apTab" data-v="payroll">เงินเดือน ธ.ค. <span class="count">1</span></button>
+        <button class="${S.apTab === "payroll" ? "on" : ""}" data-action="apTab" data-v="payroll">ค่าคอม / เงินเดือน <span class="count">1</span></button>
       </div>
       ${S.apTab === "leave" ? `
         <div class="seg" style="margin-bottom:16px"><button class="${S.leaveTab === "pending" ? "on" : ""}" data-action="leaveTab" data-v="pending">รออนุมัติ (${pend.length})</button><button class="${S.leaveTab === "done" ? "on" : ""}" data-action="leaveTab" data-v="done">ตัดสินแล้ว</button></div>
@@ -425,16 +530,16 @@
               <div class="row" style="gap:8px"><b>${l.who}</b><span class="faint">${l.branch}</span>${pill(LEAVE[l.status])}</div>
               <div style="margin-top:4px"><b>${l.type}</b> · ${l.from}${l.to !== l.from ? " – " + l.to : ""}</div>
               <div class="muted">“${esc(l.reason)}”</div>
-              ${l.status === "pending" ? `<div class="faint" style="margin-top:6px">วันนั้นสาขา ${l.branch} เหลือช่าง 3 คน · มีคิว 9 คิว · โควตาลาคงเหลือ 4 วัน</div>` : ""}
             </div>
             ${l.status === "pending" ? `<div class="row"><button class="btn danger-text" data-action="leave" data-v="${l.id}" data-s="rejected">ไม่อนุมัติ</button><button class="btn ok" data-action="leave" data-v="${l.id}" data-s="approved">✓ อนุมัติ</button></div>` : ""}
           </div></div>`).join("") || `<div class="card"><div class="empty"><div class="big">🎉</div>ไม่มีคำร้องค้าง</div></div>`}</div>` : `
-        <div class="card"><div class="card-h"><h3>งวด 26 พ.ย. – 25 ธ.ค. 69 · สาขางามวงศ์วาน</h3><div class="right">${pill(["รอ HR อนุมัติ", "warn"])}</div></div>
+        <div class="card"><div class="card-h"><h3>ค่าคอมสะสมจากระบบเดิม · 27 ส.ค. – ${thd(D.today)} · ทุกสาขา</h3><div class="right">${pill(["รอ HR อนุมัติ", "warn"])}</div></div>
         <div class="card-b"><div class="table-wrap"><table class="table rtable">
           <thead><tr><th>พนักงาน</th><th class="r">เงินเดือน</th><th class="r">ค่าคอม</th><th class="r">หักมาสาย</th><th class="r">รับสุทธิ</th></tr></thead>
-          <tbody>${D.payroll.map((p) => `<tr><td>${p.name}</td><td class="r num">${baht(p.base)}</td><td class="r num">${baht(p.comm)}</td><td class="r num ${p.late ? "down" : "faint"}">${p.late ? "−" + baht(p.late) : "—"}</td><td class="r num"><b>${baht(p.net)}</b></td></tr>`).join("")}
+          <tbody>${D.payroll.map((p) => `<tr><td>${p.name}</td><td class="r num faint">${p.base ? baht(p.base) : "ยังไม่ตั้ง"}</td><td class="r num">${baht(p.comm)}</td><td class="r num ${p.late ? "down" : "faint"}">${p.late ? "−" + baht(p.late) : "—"}</td><td class="r num"><b>${baht(p.net)}</b></td></tr>`).join("")}
           <tr><td><b>รวม</b></td><td class="r num">${baht(D.payroll.reduce((a, b) => a + b.base, 0))}</td><td class="r num">${baht(D.payroll.reduce((a, b) => a + b.comm, 0))}</td><td class="r num down">−${baht(D.payroll.reduce((a, b) => a + b.late, 0))}</td><td class="r num"><b>${baht(D.payroll.reduce((a, b) => a + b.net, 0))}</b></td></tr></tbody>
         </table></div>
+        <div class="callout warn mt">⚠️ ระบบเดิมยังไม่ได้ตั้งเงินเดือนฐานและยังไม่มีข้อมูลลงเวลา ตัวเลขนี้จึงเป็นค่าคอมอย่างเดียว</div>
         <div class="callout info mt">ℹ️ ตรวจยอดแล้วกดอนุมัติ ระบบจะล็อกงวดนี้และส่งสลิปให้พนักงานทาง LINE</div>
         <div class="row end mt"><button class="btn">⬇ ส่งออก Excel</button><button class="btn primary" data-action="confirmPayroll">อนุมัติเงินเดือนงวดนี้</button></div>
         </div></div>`}`;
@@ -442,22 +547,32 @@
 
   // ---------- กำไร-ขาดทุน ----------
   PAGES.finance = () => {
-    const rows = D.pnl.map((r) => { const cost = r.comm + r.salary + r.product + r.rent + r.other; return { ...r, cost, profit: r.rev - cost }; });
+    const mon = S.finMonth || D.today.slice(0, 7);
+    const EX = { RENT: "rent", SALARY: "salary", PRODUCT: "product", SUPPLIES: "product", COMMISSION: "comm" };
+    const codes = [...new Set([...D.billsIn().map((b) => b.br), ...D.expenses.map((e) => e.br)])];
+    const rows = codes.map((code) => {
+      const r = { code, branch: brName(code), rev: 0, comm: 0, salary: 0, product: 0, rent: 0, other: 0, nExp: 0 };
+      D.billsIn().forEach((b) => { if (b.br === code && b.paid && b.date.startsWith(mon)) r.rev += b.total; });
+      D.expenses.forEach((e) => { if (e.br === code && e.period === mon) { r[EX[e.cat] || "other"] += e.amt; r.nExp++; } });
+      const cost = r.comm + r.salary + r.product + r.rent + r.other; return { ...r, cost, profit: r.rev - cost };
+    }).filter((r) => r.rev || r.cost).sort((a, b) => b.rev - a.rev);
+    const noExp = rows.filter((r) => !r.nExp).map((r) => r.code);
+    const [yy, mm] = mon.split("-").map(Number);
     const T = rows.reduce((a, r) => ({ rev: a.rev + r.rev, cost: a.cost + r.cost, profit: a.profit + r.profit }), { rev: 0, cost: 0, profit: 0 });
     return `
       <div class="row" style="justify-content:space-between;margin-bottom:16px">
-        <div class="row"><button class="btn sm">‹</button><b style="font-size:18px">ธันวาคม 2569</b><button class="btn sm">›</button></div>
+        <div class="row"><button class="btn sm" data-action="finMonth" data-v="-1">‹</button><b style="font-size:18px">${["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"][mm - 1]} ${yy + 543}</b><button class="btn sm" data-action="finMonth" data-v="1">›</button></div>
         <button class="btn primary">+ บันทึกค่าใช้จ่าย</button>
       </div>
       <div class="grid g-3">
         <div class="card kpi"><div class="label">รายได้</div><div class="value num">฿${baht(T.rev)}</div></div>
         <div class="card kpi"><div class="label">ต้นทุน + ค่าใช้จ่าย</div><div class="value num">฿${baht(T.cost)}</div><div class="faint">ค่าคอม · เงินเดือน · สินค้า · ค่าเช่า · อื่น ๆ</div></div>
-        <div class="card kpi"><div class="label">กำไรสุทธิ</div><div class="value num up">฿${baht(T.profit)}</div><div class="faint">${Math.round((T.profit / T.rev) * 100)}% ของรายได้</div></div>
+        <div class="card kpi"><div class="label">กำไรสุทธิ</div><div class="value num up">฿${baht(T.profit)}</div><div class="faint">${T.rev ? Math.round((T.profit / T.rev) * 100) : 0}% ของรายได้</div></div>
       </div>
-      <div class="callout warn mt">⚠️ ค่าเช่าและค่าใช้จ่ายอื่นของสาขา BCW, TTP, TBK, BCO, FPR, CTC, CTN ยังไม่ได้กรอก จึงยังไม่แสดงในตาราง</div>
+      ${noExp.length ? `<div class="callout warn mt">⚠️ สาขา ${noExp.join(", ")} ยังไม่มีค่าใช้จ่ายในเดือนนี้เลย กำไรจึงสูงเกินจริง · ระบบเดิมยังไม่ได้ดึงค่าคอม/เงินเดือนเข้ามาเป็นต้นทุน</div>` : ""}
       <div class="card mt"><div class="card-b table-wrap"><table class="table rtable">
         <thead><tr><th>สาขา</th><th class="r">รายได้</th><th class="r">ค่าคอม</th><th class="r">เงินเดือน</th><th class="r">สินค้าที่ใช้</th><th class="r">ค่าเช่า</th><th class="r">อื่น ๆ</th><th class="r">กำไร</th><th class="r">%</th></tr></thead>
-        <tbody>${rows.map((r) => `<tr><td><b>${r.branch}</b></td><td class="r num">${baht(r.rev)}</td><td class="r num faint">${baht(r.comm)}</td><td class="r num faint">${baht(r.salary)}</td><td class="r num faint">${baht(r.product)}</td><td class="r num faint">${baht(r.rent)}</td><td class="r num faint">${baht(r.other)}</td><td class="r num"><b class="${r.profit >= 0 ? "up" : "down"}">${baht(r.profit)}</b></td><td class="r num">${Math.round((r.profit / r.rev) * 100)}%</td></tr>`).join("")}</tbody>
+        <tbody>${rows.length ? "" : `<tr><td colspan="9"><div class="empty">ไม่มีข้อมูลเดือนนี้</div></td></tr>`}${rows.map((r) => `<tr><td><b>${r.branch}</b></td><td class="r num">${baht(r.rev)}</td><td class="r num faint">${baht(r.comm)}</td><td class="r num faint">${baht(r.salary)}</td><td class="r num faint">${baht(r.product)}</td><td class="r num faint">${baht(r.rent)}</td><td class="r num faint">${baht(r.other)}</td><td class="r num"><b class="${r.profit >= 0 ? "up" : "down"}">${baht(r.profit)}</b></td><td class="r num">${r.rev ? Math.round((r.profit / r.rev) * 100) + "%" : "-"}</td></tr>`).join("")}</tbody>
       </table></div></div>
       <div class="faint mt">ค่าคอม เงินเดือน และสินค้าที่ใช้ ดึงจากระบบอัตโนมัติ · ค่าเช่าและค่าใช้จ่ายอื่นกรอกเอง</div>`;
   };
@@ -475,13 +590,13 @@
       </div></div>
       <div class="stack">
         <div class="card"><div class="card-h"><h3>คิวของฉันวันนี้</h3><div class="right"><a href="#/myqueue" class="faint">ดูทั้งหมด →</a></div></div><div class="card-b">
-          ${D.appts.filter((a) => a.stylist === "s1").map((a) => `<div class="todo"><span class="num" style="width:50px;font-weight:600">${hhmm(a.start)}</span><div><div class="t">${cust(a.cust).name}</div><div class="faint">${a.svc}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}
+          ${D.appts.filter((a) => a.stylist === myName()).map((a) => `<div class="todo"><span class="num" style="width:50px;font-weight:600">${hhmm(a.start)}</span><div><div class="t">${custOr(a.cust).name}</div><div class="faint">${esc(a.svc)}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}
         </div></div>
         <div class="card kpi"><div class="label">คอมเดือนนี้ (ถึงวันนี้)</div><div class="value num">฿38,367</div><a href="#/mycomm">ดูรายละเอียด →</a></div>
       </div>
     </div>`;
 
-  PAGES.myqueue = () => `<div class="card"><div class="card-b">${D.appts.filter((a) => a.stylist === "s1").map((a) => `<div class="todo"><span class="num" style="width:110px;font-weight:600">${hhmm(a.start)}–${hhmm(a.end)}</span><div><div class="t">${cust(a.cust).name}</div><div class="faint">${a.svc}${cust(a.cust).note ? " · ⚠️ " + esc(cust(a.cust).note) : ""}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}</div></div>`;
+  PAGES.myqueue = () => `<div class="card"><div class="card-b">${D.appts.filter((a) => a.stylist === myName()).map((a) => `<div class="todo"><span class="num" style="width:110px;font-weight:600">${hhmm(a.start)}–${hhmm(a.end)}</span><div><div class="t">${custOr(a.cust).name}</div><div class="faint">${esc(a.svc)}${custOr(a.cust).note ? " · ⚠️ " + esc(custOr(a.cust).note) : ""}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}</div></div>`;
 
   PAGES.mycomm = () => `
     <div class="grid g-3">
@@ -515,7 +630,7 @@
   // ---------- drawers / modals ----------
   function apptDrawer(id) {
     return () => {
-      const a = D.appts.find((x) => x.id === id), c = cust(a.cust);
+      const a = D.appts.find((x) => x.id === id), c = custOr(a.cust);
       const primary = { booked: ["เช็กอิน ลูกค้ามาแล้ว", "checkin"], in: ["ทำเสร็จ ไปปิดบิล", "toPos"], done: ["ไปปิดบิล", "toPos"], noshow: ["นัดใหม่", "close"] }[a.status];
       return `<div class="overlay" data-action="close"><div class="drawer" data-stop>
         <div class="drawer-h"><h3>${c.name}</h3>${pill(APPT[a.status])}<button class="btn ghost" style="margin-left:auto" data-action="close">✕</button></div>
@@ -565,6 +680,14 @@
     checkout: () => { const c = cust(S.posCust); const t = S.cart.reduce((a, b) => a + b.price * b.qty, 0) - (S.coupon?.v || 0); if (S.posAppt) D.appts.find((a) => a.id === S.posAppt).status = "paid"; c.points += Math.floor(t / 200); toast(`✓ ปิดบิล ฿${baht(t)} แล้ว · ${c.name} ได้ +${Math.floor(t / 200)} แต้ม · ตัดสต็อกแล้ว`); A.walkin(); },
     custFilter: (d) => { S.custFilter = d.v; render(); },
     custSel: (d) => { S.custSel = d.v; render(); },
+    custPage: (d) => { S.custPage = +d.v; render(); window.scrollTo(0, 0); },
+    custGo: (d) => { S.drawer = null; S.custSel = d.v; S.custQ = d.v; S.custFilter = "all"; S.custPage = 0; location.hash = "#/customers"; render(); },
+    posView: (d) => { S.posView = d.v; render(); },
+    toHist: () => { S.posView = "history"; S.histRange = "unpaid"; S.histPage = 0; if (location.hash !== "#/pos") location.hash = "#/pos"; render(); },
+    histRange: (d) => { S.histRange = d.v; S.histPage = 0; render(); },
+    histPage: (d) => { S.histPage = +d.v; render(); window.scrollTo(0, 0); },
+    openBill: (d) => { S.drawer = billDrawer(d.v); render(); },
+    finMonth: (d) => { const [y, m] = (S.finMonth || D.today.slice(0, 7)).split("-").map(Number); const t = new Date(y, m - 1 + +d.v, 1); S.finMonth = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`; render(); },
     stockFilter: (d) => { S.stockFilter = d.v; render(); },
     apTab: (d) => { S.apTab = d.v; render(); },
     leaveTab: (d) => { S.leaveTab = d.v; render(); },
@@ -595,11 +718,12 @@
     const k2 = e.target.dataset.change; if (!k2) return;
     if (k2 === "role") { S.role = e.target.value; S.branch = ROLES[S.role].branch; location.hash = "#/" + HOME[S.role]; render(); return; }
     if (k2 === "pdpa") S.pdpa = e.target.checked; else S[k2] = e.target.value;
+    if (k2 === "branch") { S.histPage = 0; S.custPage = 0; S.custSel = null; S.posAppt = null; S.posStylist = ""; }
     render();
   });
   document.addEventListener("input", (e) => {
     const k2 = e.target.dataset.input; if (!k2 || k2 === "phone") return;
-    S[k2] = e.target.value; const pos = e.target.selectionStart; render();
+    S[k2] = e.target.value; if (k2 === "histQ") S.histPage = 0; if (k2 === "custQ") { S.custPage = 0; S.custSel = null; } const pos = e.target.selectionStart; render();
     const el = document.querySelector(`[data-input="${k2}"]`); el.focus(); el.setSelectionRange(pos, pos);
   });
   document.addEventListener("keydown", (e) => {
