@@ -51,6 +51,7 @@
       { id: "customers", ico: "👤", label: "ลูกค้า" },
       { id: "promo", ico: "🎉", label: "โปรโมชั่น" },
       { id: "chatbot", ico: "🤖", label: "แชทบอท" },
+      { id: "feedback", ico: "📣", label: "ร้องเรียน / คำแนะนำ", badge: () => fbSeen().filter((f) => fbUnread(f)).length },
     ]},
     { group: "ของฉัน", items: [
       { id: "mycomm", ico: "💰", label: "คอมของฉัน" },
@@ -83,6 +84,7 @@
     myqueue: [...TOP],
     dashboard: [...TOP, "account", "manager"],
     team: [...TOP, "manager"],
+    feedback: Object.keys(ROLES),
     services: [...TOP, "account", "admin", "stylist", "assistant"],
     commission: [...TOP, "account", "central"],
     stock: [...TOP, "account", "manager", "central", "stylist", "assistant"],
@@ -91,7 +93,7 @@
     perms: ["owner", "hr"],
   };
   // แก้ไขได้ (นอกเหนือจากดู): บริการ&ราคา และ % ค่าคอม
-  const EDIT_DEFAULT = { services: [...TOP, "account"], commission: [...TOP, "account"] };
+  const EDIT_DEFAULT = { services: [...TOP, "account"], commission: [...TOP, "account"], feedback: [...TOP, "admin"] };
   const PERM_LOCK = ["owner", "hr"]; // กำหนดสิทธิ์ได้
   const perms = () => D.getSet("perms2", PERM_DEFAULT);
   const can = (page, role = S.role) => page === "perms" ? PERM_LOCK.includes(role) : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
@@ -100,7 +102,7 @@
   const TITLES = {
     dashboard: "รายงาน", pos: "POS ลงยอด", promo: "โปรโมชั่น", booking: "จองคิว", customers: "ลูกค้า", stock: "สต็อก", chatbot: "แชทบอท LINE",
     approvals: "คำร้องลา", finance: "การเงิน (กำไร-ขาดทุน)", clock: "ลงเวลาเข้า-ออก", mycomm: "คอมของฉัน", myqueue: "คิวของฉันวันนี้", leave: "ลางาน",
-    services: "บริการ & ราคา", team: "วันทำงานของช่าง · ใครมา ใครหยุด", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามบทบาท",
+    services: "บริการ & ราคา", feedback: "ร้องเรียน / คำแนะนำจากลูกค้า", team: "วันทำงานของช่าง · ใครมา ใครหยุด", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามบทบาท",
   };
   const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", manager: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos" };
   const HOME = new Proxy({}, { get: (_, r) => (can(HOME_PREF[r], r) ? HOME_PREF[r] : (NAV.flatMap((g) => g.items).find((i) => can(i.id, r)) || { id: "clock" }).id) });
@@ -872,6 +874,40 @@
     <div class="faint mt">ข้อมูลวันทำงานอิงจากคิวลูกค้าและคำร้องลาที่อนุมัติ · เมื่อพนักงานใช้ปุ่มลงเวลา ระบบจะนับจากเวลาเข้างานจริง</div>`;
   };
 
+  // ---------- ร้องเรียน / คำแนะนำ ----------
+  // แอดมินกรอก · ทุกบทบาทเห็น · ถ้าระบุช่าง จะส่งถึงช่างคนนั้นด้วย (ช่างคนอื่นไม่เห็นเรื่องที่ระบุชื่อคนอื่น)
+  const FB_TYPE = { suggest: ["💡 คำแนะนำ", "info"], comment: ["💬 คำติชม", "warn"] };
+  const FB_TONE = { praise: ["👍 ชม", "ok"], complain: ["👎 ติ / ร้องเรียน", "bad"] };
+  const fbAll = () => D.getSet("feedback", []);
+  const fbSeen = () => (isStaff() ? fbAll().filter((f) => !f.staff || f.staff === meBill()) : fbAll().filter((f) => ROLES[S.role].all || f.br === ROLES[S.role].branch));
+  const fbUnread = (f) => !(f.read || []).includes(S.role + ":" + (isStaff() ? meBill() : ""));
+  PAGES.feedback = () => {
+    const all = fbSeen(), t = S.fbTab || "all", ed = canEdit("feedback"), me = isStaff() ? meBill() : "";
+    const list = all.filter((f) => t === "all" || (t === "mine" ? f.staff === me : f.type === t));
+    const cnt = (k) => all.filter((f) => f.type === k).length;
+    return `
+    ${isStaff() ? `<div class="callout info" style="margin-bottom:16px">📣 เรื่องที่ลูกค้าระบุชื่อคุณจะขึ้นป้าย <b>ถึงคุณ</b> · กด "รับทราบ" เมื่ออ่านแล้ว</div>` : ""}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:16px"><div class="seg">
+      <button class="${t === "all" ? "on" : ""}" data-action="fbTab" data-v="all">ทั้งหมด ${all.length}</button>
+      <button class="${t === "suggest" ? "on" : ""}" data-action="fbTab" data-v="suggest">💡 คำแนะนำ ${cnt("suggest")}</button>
+      <button class="${t === "comment" ? "on" : ""}" data-action="fbTab" data-v="comment">💬 คำติชม ${cnt("comment")}</button>
+      ${isStaff() ? `<button class="${t === "mine" ? "on" : ""}" data-action="fbTab" data-v="mine">ถึงฉัน ${all.filter((f) => f.staff === me).length}</button>` : ""}
+    </div><div class="spacer"></div>${ed ? `<button class="btn primary" data-action="fbNew">＋ บันทึกเรื่องใหม่</button>` : ""}</div>
+    <div class="stack">${list.map((f) => { const un = fbUnread(f); return `<div class="card" style="${un ? "border-left:4px solid var(--accent,#a07a3c)" : ""}"><div class="card-b">
+      <div class="row" style="gap:6px;flex-wrap:wrap">${pill(FB_TYPE[f.type])}${f.type === "comment" && f.tone ? pill(FB_TONE[f.tone]) : ""}${f.staff ? pill([(f.staff === me ? "ถึงคุณ · " : "ช่าง ") + f.staff, "info"]) : pill(["ทั้งร้าน", "muted"])}<span class="faint">สาขา${brName(f.br)} · ${thd(f.date)} · ${esc(f.channel)}${f.cust ? " · ลูกค้า " + esc(f.cust) : ""}</span><div class="spacer"></div>${un ? `<button class="btn sm" data-action="fbRead" data-v="${f.id}">✓ รับทราบ</button>` : `<span class="faint">✓ รับทราบแล้ว</span>`}</div>
+      <div style="margin-top:8px;white-space:pre-wrap">${esc(f.detail)}</div><div class="faint" style="margin-top:6px">บันทึกโดย ${esc(f.by)}</div></div></div>`; }).join("") || `<div class="empty">ยังไม่มีเรื่อง${t === "mine" ? "ที่ระบุชื่อคุณ" : ""}</div>`}</div>`;
+  };
+  const fbModal = () => { const f = S.fb, staff = D.staffAll().filter((x) => x.branch === f.br);
+    return modal("บันทึกเรื่องจากลูกค้า", `${errBox("fb")}
+      <div class="nc-sec">หมวด</div>${pick("fb", "type", [["suggest", "💡 คำแนะนำ"], ["comment", "💬 คำติชม"]])}
+      ${f.type === "comment" ? `<div class="nc-sec">ชม หรือ ติ</div>${pick("fb", "tone", [["praise", "👍 ชม"], ["complain", "👎 ติ / ร้องเรียน"]])}` : ""}
+      <div class="grid g-2 mt"><div class="field"><label>สาขา</label>${sel("fb", "br", D.branches.filter((b) => b.code !== "ALL").map((b) => [b.code, `${b.name} (${b.code})`]))}</div>
+        <div class="field"><label>ระบุช่าง (ถ้ามี)</label>${sel("fb", "staff", [["", "— ไม่ระบุ (ทั้งร้าน) —"], ...staff.map((x) => [x.name, `${x.name} · ${x.role}`])])}</div></div>
+      <div class="grid g-2"><div class="field"><label>ช่องทาง</label>${sel("fb", "channel", ["LINE", "Facebook", "โทรศัพท์", "หน้าร้าน", "Google Review", "อื่น ๆ"].map((x) => [x, x]))}</div><div class="field"><label>ลูกค้า (ถ้ามี)</label>${inp("fb", "cust", 'placeholder="ชื่อเล่น / 4 ตัวท้ายเบอร์"')}</div></div>
+      <div class="field"><label>รายละเอียด *</label><textarea class="input" rows="4" data-f="fb.detail" placeholder="ลูกค้าแจ้งว่า…">${esc(f.detail)}</textarea></div>
+      ${f.staff ? `<div class="callout info">เรื่องนี้จะส่งถึงช่าง${esc(f.staff)} ด้วย</div>` : `<div class="callout info">ไม่ระบุช่าง · ทุกคนในร้านเห็น แต่ไม่ส่งถึงช่างคนใดเป็นการเฉพาะ</div>`}`,
+      `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="fbSave">บันทึก</button>`); };
+
   // ---------- สิทธิ์การใช้งาน (เฉพาะเจ้าของ) ----------
   PAGES.perms = () => { const roles = Object.keys(ROLES), P = perms(), E = D.getSet("permsEdit2", EDIT_DEFAULT);
     const cell = (on, act, p, r, lock) => `<td class="c" style="text-align:center"><input type="checkbox" ${on ? "checked" : ""} ${lock ? "disabled" : ""} data-action="${act}" data-p="${p}" data-r="${r}" style="width:20px;height:20px"></td>`;
@@ -882,7 +918,7 @@
       <tbody>${NAV.flatMap((g) => g.items).map((i) => `<tr><td>${i.ico} ${i.label}</td>${roles.map((r) => cell(i.id === "perms" ? PERM_LOCK.includes(r) : (P[i.id] || []).includes(r), "permToggle", i.id, r, i.id === "perms")).join("")}</tr>`).join("")}</tbody></table></div></div>
     <div class="card mt"><div class="card-h"><h3>แก้ไขได้ (นอกจากดู)</h3></div><div class="card-b table-wrap"><table class="table">
       <thead><tr><th>เรื่อง</th>${roles.map((r) => `<th style="text-align:center">${ROLES[r].name}</th>`).join("")}</tr></thead>
-      <tbody>${[["services", "✂️ แก้บริการ & ราคา"], ["commission", "💵 แก้ % ค่าคอม / บทบาทช่าง"]].map(([k, t]) => `<tr><td>${t}</td>${roles.map((r) => cell((E[k] || []).includes(r), "permEditToggle", k, r)).join("")}</tr>`).join("")}</tbody></table></div></div>`; };
+      <tbody>${[["services", "✂️ แก้บริการ & ราคา"], ["commission", "💵 แก้ % ค่าคอม / บทบาทช่าง"], ["feedback", "📣 บันทึกเรื่องร้องเรียน / คำแนะนำ"]].map(([k, t]) => `<tr><td>${t}</td>${roles.map((r) => cell((E[k] || []).includes(r), "permEditToggle", k, r)).join("")}</tr>`).join("")}</tbody></table></div></div>`; };
 
   // ---------- drawers / modals ----------
   function apptDrawer(id) {
@@ -1058,6 +1094,10 @@
 
   // ---------- events ----------
   const A = {
+    fbTab: (d) => { S.fbTab = d.v; render(); },
+    fbNew: () => { S.fb = { type: "suggest", tone: "complain", br: D.oneBranch(), staff: "", channel: "LINE", cust: "", detail: "", err: "" }; S.modal = fbModal; render(); },
+    fbSave: () => { const f = S.fb; if (!f.type) { f.err = "เลือกหมวด"; render(); return; } if (!f.detail.trim()) { f.err = "ใส่รายละเอียด"; render(); return; } const l = fbAll().slice(); l.unshift({ id: "f" + Date.now().toString(36), date: D.today, type: f.type, tone: f.type === "comment" ? f.tone : "", br: f.br, staff: f.staff, channel: f.channel, cust: f.cust.trim(), detail: f.detail.trim(), by: ROLES[S.role].who, read: [] }); D.setSet("feedback", l); S.modal = null; toast(f.staff ? `บันทึกแล้ว · ส่งถึงช่าง${f.staff}` : "บันทึกแล้ว · ทุกคนในร้านเห็น"); render(); },
+    fbRead: (d) => { const k = S.role + ":" + (isStaff() ? meBill() : ""); const l = fbAll().map((f) => (f.id === d.v ? { ...f, read: [...(f.read || []), k] } : f)); D.setSet("feedback", l); render(); },
     tmNav: (d) => { S.tmDate = addDays(S.tmDate || D.today, +d.v); render(); },
     tmToday: () => { S.tmDate = D.today; render(); },
     promoNew: () => { S.pm = { i: -1, name: "", detail: "", from: D.today, to: addDays(D.today, 30), err: "" }; S.modal = promoModal; render(); },
@@ -1277,7 +1317,7 @@
   });
   document.addEventListener("change", (e) => {
     const fk = e.target.dataset.f;
-    if (fk) { const [o, ...path] = fk.split("."); let obj = S[o]; while (path.length > 1) { const k3 = path.shift(); obj = obj[k3] = obj[k3] || {}; } obj[path[0]] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (fk === "lf.from" || fk === "lf.to") render(); return; }
+    if (fk) { const [o, ...path] = fk.split("."); let obj = S[o]; while (path.length > 1) { const k3 = path.shift(); obj = obj[k3] = obj[k3] || {}; } obj[path[0]] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (fk === "lf.from" || fk === "lf.to" || fk === "fb.staff" || fk === "fb.br") render(); return; }
     const k2 = e.target.dataset.change; if (!k2) return;
     if (k2 === "role") { S.role = e.target.value; S.branch = ROLES[S.role].branch; location.hash = "#/" + HOME[S.role]; render(); return; }
     if (k2 === "pdpa") S.pdpa = e.target.checked; else S[k2] = e.target.value;
