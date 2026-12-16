@@ -98,6 +98,10 @@
     if (v && v !== V && sessionStorage.getItem("mh_upd") !== v) { sessionStorage.setItem("mh_upd", v); await fetch(location.pathname, { cache: "reload" }); location.reload(); } } catch (e) {} })();
   (async () => {
     await load("js/config.js"); await load("js/data.js");
+    // ลิงก์ตั้งค่าครั้งแรก: app.html#api=<ที่อยู่ /exec> (ใช้ก่อนใส่ที่อยู่ใน config.js)
+    const ap = location.hash.match(/^#api=(https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec)$/);
+    if (ap) { localStorage.setItem("mh_api", ap[1]); history.replaceState(null, "", location.pathname + "#/"); }
+    if (!window.MH_API && localStorage.getItem("mh_api")) window.MH_API = localStorage.getItem("mh_api");
     if (!window.MH_API) { await load("js/realdata.js"); await load("js/real.js"); await load("js/app.js"); return; }
     const inv = location.hash.match(/^#invite=([a-zA-Z0-9]+)/);
     if (inv) return inviteScreen(inv[1]);
