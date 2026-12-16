@@ -37,6 +37,7 @@
     exec: { name: "ผู้บริหาร", who: "ผู้บริหาร", branch: "ALL", all: true },
     hr: { name: "ฝ่ายบุคคล (HR)", who: "HR", branch: "ALL", all: true },
     account: { name: "บัญชี", who: "บัญชี", branch: "ALL", all: true },
+    manager: { name: "ผู้จัดการสาขา", who: "ผู้จัดการ NGW", branch: "NGW" },
     central: { name: "รหัสกลางหน้าร้าน", who: "หน้าร้าน NGW", branch: "NGW" },
     admin: { name: "แอดมิน", who: "แอดมิน", branch: "ALL", all: true },
     stylist: { name: "ช่าง", who: "ช่าง (ตัวอย่าง)", branch: "NGW", staff: "ช่าง" },
@@ -61,6 +62,7 @@
       { id: "dashboard", ico: "📊", label: "รายงาน" },
       { id: "services", ico: "✂️", label: "บริการ & ราคา" },
       { id: "commission", ico: "💵", label: "ค่าคอมพนักงาน" },
+      { id: "team", ico: "👥", label: "วันทำงานของช่าง" },
       { id: "stock", ico: "📦", label: "สต็อก", badge: () => D.stock.filter((s) => s.qty < s.min).length },
       { id: "approvals", ico: "✅", label: "คำร้องลา", badge: () => D.leaves.filter((l) => l.status === "pending").length },
       { id: "finance", ico: "📈", label: "การเงิน" },
@@ -79,10 +81,11 @@
     leave: [...TOP, "account", "central", "stylist", "assistant"],
     clock: [...TOP],
     myqueue: [...TOP],
-    dashboard: [...TOP, "account"],
+    dashboard: [...TOP, "account", "manager"],
+    team: [...TOP, "manager"],
     services: [...TOP, "account", "admin", "stylist", "assistant"],
     commission: [...TOP, "account", "central"],
-    stock: [...TOP, "account", "central", "stylist", "assistant"],
+    stock: [...TOP, "account", "manager", "central", "stylist", "assistant"],
     approvals: [...TOP, "central"],
     finance: [...TOP, "account"],
     perms: ["owner", "hr"],
@@ -97,9 +100,9 @@
   const TITLES = {
     dashboard: "รายงาน", pos: "POS ลงยอด", promo: "โปรโมชั่น", booking: "จองคิว", customers: "ลูกค้า", stock: "สต็อก", chatbot: "แชทบอท LINE",
     approvals: "คำร้องลา", finance: "การเงิน (กำไร-ขาดทุน)", clock: "ลงเวลาเข้า-ออก", mycomm: "คอมของฉัน", myqueue: "คิวของฉันวันนี้", leave: "ลางาน",
-    services: "บริการ & ราคา", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามบทบาท",
+    services: "บริการ & ราคา", team: "วันทำงานของช่าง · ใครมา ใครหยุด", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามบทบาท",
   };
-  const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos" };
+  const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", manager: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos" };
   const HOME = new Proxy({}, { get: (_, r) => (can(HOME_PREF[r], r) ? HOME_PREF[r] : (NAV.flatMap((g) => g.items).find((i) => can(i.id, r)) || { id: "clock" }).id) });
 
   // ---------- state ----------
@@ -836,6 +839,39 @@
       <div class="grid g-2"><div class="field"><label>เริ่ม</label>${inp("pm", "from", 'type="date"')}</div><div class="field"><label>ถึง</label>${inp("pm", "to", 'type="date"')}</div></div>`,
     `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="promoSave">บันทึก</button>`);
 
+  // ---------- วันทำงานของช่าง (ผู้จัดการสาขา) ----------
+  const leaveIso = (t) => { const [d, m, y] = String(t).split("/"); return y ? `${2500 + +y - 543}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : String(t).slice(0, 10); };
+  const leaveOn = (who, date) => D.leaves.find((l) => l.who === who && l.status === "approved" && l.type !== "สลับวันหยุด" && leaveIso(l.from) <= date && date <= leaveIso(l.to));
+  const teamOf = (br) => { const since = addDays(D.today, -60), m = new Map();
+    D.apptsAll.filter((a) => a.br === br && a.date >= since).forEach((a) => { [[a.stylist, "ช่าง"], [a.assist, "ผู้ช่วย"]].forEach(([n, r]) => { if (n && !["ยังไม่ระบุช่าง", "ช่าง", "ช่างซอย"].includes(n) && !m.has(n)) m.set(n, r); }); });
+    D.leaves.filter((l) => l.branch === br && !m.has(l.who)).forEach((l) => m.set(l.who, "ช่าง"));
+    return [...m.entries()].map(([name, role]) => ({ name, role })).sort((a, b) => a.name.localeCompare(b.name, "th")); };
+  PAGES.team = () => {
+    const br = D.oneBranch(), date = S.tmDate || D.today, ym = date.slice(0, 7), team = teamOf(br);
+    const appts = D.apptsAll.filter((a) => a.br === br && a.date.startsWith(ym));
+    const q = (n, d) => appts.filter((a) => a.date === d && (a.stylist === n || a.assist === n)).length;
+    const clocked = (n, d) => D.clockLog.some((c) => c.date === d && c.type === "in" && c.who === n);
+    const st = (n, d) => { const l = leaveOn(n, d); if (l) return ["off", l.type]; const k = q(n, d); if (k || clocked(n, d)) return ["in", k ? `${k} คิว` : "ลงเวลาแล้ว"]; return ["none", "ไม่มีคิว"]; };
+    const today = team.map((t) => ({ ...t, s: st(t.name, date) }));
+    const days = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(), dl = Array.from({ length: days }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
+    const grp = (k) => today.filter((t) => t.s[0] === k);
+    const chip = (t) => `<div class="todo"><div><div class="t">${esc(t.name)}</div><div class="faint">${t.role}</div></div><span style="margin-left:auto">${pill([t.s[1], { in: "ok", off: "bad", none: "muted" }[t.s[0]]])}</span></div>`;
+    return `
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:16px"><b style="font-size:18px">สาขา${brName(br)}</b><div class="spacer"></div>
+      <button class="btn sm" data-action="tmNav" data-v="-1">‹</button><input class="input" type="date" value="${date}" data-change="tmDate" style="width:170px"><button class="btn sm" data-action="tmNav" data-v="1">›</button>
+      ${date !== D.today ? `<button class="btn sm ghost" data-action="tmToday">วันนี้</button>` : ""}</div>
+    <div class="grid g-3">
+      <div class="card"><div class="card-h"><h3>✅ มาทำงาน</h3><span class="hint">${grp("in").length} คน</span></div><div class="card-b">${grp("in").map(chip).join("") || `<div class="faint">—</div>`}</div></div>
+      <div class="card"><div class="card-h"><h3>🏖 หยุด / ลา</h3><span class="hint">${grp("off").length} คน</span></div><div class="card-b">${grp("off").map(chip).join("") || `<div class="faint">ไม่มีคนลา</div>`}</div></div>
+      <div class="card"><div class="card-h"><h3>⚪ ไม่มีคิว</h3><span class="hint">${grp("none").length} คน</span></div><div class="card-b">${grp("none").map(chip).join("") || `<div class="faint">—</div>`}</div></div>
+    </div>
+    <div class="card mt"><div class="card-h"><h3>ตารางวันทำงาน ${thMonth(ym)}</h3><span class="hint">✓ = มีคิว/ลงเวลา · ลา = ลาที่อนุมัติแล้ว</span></div><div class="card-b table-wrap"><table class="table" style="font-size:12px">
+      <thead><tr><th>ชื่อ</th>${dl.map((d) => `<th style="text-align:center;padding:4px;${d === date ? "background:var(--accent-soft,#f3e7d3)" : ""}">${+d.slice(8)}</th>`).join("")}<th class="r">มา</th><th class="r">ลา</th></tr></thead>
+      <tbody>${team.map((t) => { let w = 0, o = 0; const cells = dl.map((d) => { const [k] = d > D.today ? ["future"] : st(t.name, d); if (k === "in") w++; if (k === "off") o++; return `<td style="text-align:center;padding:4px">${k === "in" ? '<span style="color:#2e7d4f">✓</span>' : k === "off" ? '<span style="color:#b3261e">ลา</span>' : ""}</td>`; }).join("");
+        return `<tr><td><b>${esc(t.name)}</b> <span class="faint">${t.role}</span></td>${cells}<td class="r num"><b>${w}</b></td><td class="r num">${o}</td></tr>`; }).join("")}</tbody></table></div></div>
+    <div class="faint mt">ข้อมูลวันทำงานอิงจากคิวลูกค้าและคำร้องลาที่อนุมัติ · เมื่อพนักงานใช้ปุ่มลงเวลา ระบบจะนับจากเวลาเข้างานจริง</div>`;
+  };
+
   // ---------- สิทธิ์การใช้งาน (เฉพาะเจ้าของ) ----------
   PAGES.perms = () => { const roles = Object.keys(ROLES), P = perms(), E = D.getSet("permsEdit2", EDIT_DEFAULT);
     const cell = (on, act, p, r, lock) => `<td class="c" style="text-align:center"><input type="checkbox" ${on ? "checked" : ""} ${lock ? "disabled" : ""} data-action="${act}" data-p="${p}" data-r="${r}" style="width:20px;height:20px"></td>`;
@@ -1022,6 +1058,8 @@
 
   // ---------- events ----------
   const A = {
+    tmNav: (d) => { S.tmDate = addDays(S.tmDate || D.today, +d.v); render(); },
+    tmToday: () => { S.tmDate = D.today; render(); },
     promoNew: () => { S.pm = { i: -1, name: "", detail: "", from: D.today, to: addDays(D.today, 30), err: "" }; S.modal = promoModal; render(); },
     promoEdit: (d) => { S.pm = { i: +d.v, ...promos()[+d.v], err: "" }; S.modal = promoModal; render(); },
     promoSave: () => { const f = S.pm; if (!f.name.trim()) { f.err = "ใส่ชื่อโปร"; render(); return; } const l = promos().slice(), r = { name: f.name.trim(), detail: f.detail.trim(), from: f.from, to: f.to, on: f.i >= 0 ? l[f.i].on : true }; if (f.i >= 0) l[f.i] = r; else l.unshift(r); D.setSet("promos", l); S.modal = null; toast("บันทึกโปรโมชั่นแล้ว"); render(); },
@@ -1217,7 +1255,7 @@
     leave: (d) => { const l = D.leaves.find((x) => x.id === d.v); D.setLeave(l, d.s); toast(d.s === "approved" ? `อนุมัติคำร้องของ ${l.who} แล้ว` : `ไม่อนุมัติคำร้องของ ${l.who}`); render(); },
     confirmPayroll: () => { S.modal = confirmModal("อนุมัติเงินเดือนงวดนี้?", `${D.payroll.length} คน · รวม ฿${baht(D.payroll.reduce((a, b) => a + b.net, 0))} · อนุมัติแล้วงวดนี้จะถูกล็อก แก้ไขไม่ได้`, "ยืนยันอนุมัติ", "payrollOk"); render(); },
     payrollOk: () => { S.modal = null; S.payrollOk = true; toast("อนุมัติงวดนี้แล้ว · ล็อกงวด"); render(); },
-    clock: () => { const t = nowClock(), inNow = !(D.clockLog[0] && D.clockLog[0].type === "in" && D.clockLog[0].date === new Date().toISOString().slice(0, 10)); D.addClock({ type: inNow ? "in" : "out", time: t, date: new Date().toISOString().slice(0, 10) }); toast(inNow ? `เข้างาน ${t} แล้ว` : `ออกงาน ${t} แล้ว`); render(); },
+    clock: () => { const t = nowClock(), inNow = !(D.clockLog[0] && D.clockLog[0].type === "in" && D.clockLog[0].date === new Date().toISOString().slice(0, 10)); D.addClock({ who: myName(), br: D.oneBranch(), type: inNow ? "in" : "out", time: t, date: new Date().toISOString().slice(0, 10) }); toast(inNow ? `เข้างาน ${t} แล้ว` : `ออกงาน ${t} แล้ว`); render(); },
     openAppt: (d) => { S.drawer = apptDrawer(d.v); render(); },
     checkin: (d) => { D.editAppt(D.apptById(d.v), { status: "in" }); S.drawer = null; toast("เช็กอินแล้ว · ลูกค้าเข้าคิวหน้า POS"); render(); },
     noshow: (d) => { D.editAppt(D.apptById(d.v), { status: "noshow" }); S.drawer = null; toast("บันทึกว่าลูกค้าไม่มาแล้ว"); render(); },
