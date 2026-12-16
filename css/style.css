@@ -452,3 +452,12 @@ a { color: inherit; }
 .ptr.spin .ptr-ico { animation: ptrspin .8s linear infinite; }
 @keyframes ptrspin { to { transform: rotate(360deg); } }
 html, body { overscroll-behavior-y: contain; }
+
+/* จดหมายจากเจ้าของ: กระดาษเก่า + ตราประทับครั่ง */
+.letter { position: relative; padding: 26px 28px 20px; border-radius: 6px; background: linear-gradient(135deg, #fbf3e1 0%, #f3e3c1 100%); border: 1px solid #d9c194; box-shadow: 0 8px 24px rgba(92,60,20,.15), inset 0 0 40px rgba(160,122,60,.12); font-family: "Sarabun", Georgia, serif; color: #3d2b14; }
+.letter.unread { box-shadow: 0 8px 28px rgba(140,20,20,.22), inset 0 0 40px rgba(160,122,60,.12); }
+.letter .seal { position: absolute; top: -14px; right: 22px; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; letter-spacing: 1px; color: #f7d9c4; background: radial-gradient(circle at 35% 30%, #c0392b, #7b1010 70%); box-shadow: 0 3px 8px rgba(0,0,0,.3), inset 0 -3px 6px rgba(0,0,0,.3); transform: rotate(-8deg); }
+.letter-head { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+.letter-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.letter-body { font-size: 17px; line-height: 1.7; white-space: pre-wrap; border-top: 1px dashed #c9ad7a; border-bottom: 1px dashed #c9ad7a; padding: 12px 0; font-style: italic; }
+.letter-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; color: #7a5a2e; flex-wrap: wrap; }
