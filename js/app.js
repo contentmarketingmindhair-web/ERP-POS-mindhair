@@ -884,16 +884,17 @@
   // ลำดับ: แอดมินบันทึกเรื่องลูกค้า / เจ้าของเขียนจดหมาย → ไปที่ HR ก่อน → HR เลือกด้าน แล้วส่งต่อ → ทุกตำแหน่งเห็นตามสิทธิ์
   const isHR = () => ["hr", "owner"].includes(S.role);
   const fbAll = () => D.getSet("feedback", []);
-  const released = (f) => f.status !== "hr";
+  // เรื่องเก่าที่ยังไม่มีด้าน ให้กลับไปรอ HR คัดกรอง
+  const released = (f) => f.status === "out" || (!f.status && !!f.cat);
   const fbSeen = () => {
     const all = fbAll();
     if (isStaff()) return all.filter((f) => released(f) && (!f.staff || f.staff === meBill()));
     const mine = (f) => f.by === ROLES[S.role].who;
     return all.filter((f) => (released(f) || isHR() || mine(f)) && (ROLES[S.role].all || f.br === ROLES[S.role].branch || !f.br));
   };
-  const fbUnread = (f) => (f.status === "hr" ? isHR() : !(f.read || []).includes(S.role + ":" + (isStaff() ? meBill() : "")));
+  const fbUnread = (f) => (!released(f) ? isHR() : !(f.read || []).includes(S.role + ":" + (isStaff() ? meBill() : "")));
   const fbCard = (f, me) => {
-    const un = fbUnread(f), hrq = f.status === "hr";
+    const un = fbUnread(f), hrq = !released(f);
     const tags = `${f.src === "owner" ? "" : pill(FB_TYPE[f.type] || FB_TYPE.comment)}${f.type === "comment" && f.tone ? pill(FB_TONE[f.tone]) : ""}${f.cat ? pill(FB_CAT[f.cat]) : ""}${f.staff ? pill([(f.staff === me ? "ถึงคุณ · " : "ช่าง ") + f.staff, "info"]) : pill(["ทั้งร้าน", "muted"])}${hrq ? pill(["รอ HR คัดกรอง", "warn"]) : ""}`;
     const act = hrq ? (isHR() ? `<div class="row mt" style="gap:6px;flex-wrap:wrap"><span class="faint">เลือกด้านแล้วส่งต่อ:</span>${Object.entries(FB_CAT).map(([k, v]) => `<button class="btn sm ${f.cat === k ? "primary" : ""}" data-action="fbCat" data-id="${f.id}" data-v="${k}">${v[0]}</button>`).join("")}<button class="btn sm primary" data-action="fbRelease" data-v="${f.id}" ${f.cat ? "" : "disabled"}>📤 ส่งต่อให้ทีม</button></div>` : `<div class="faint mt">ส่งถึง HR แล้ว · รอคัดกรองก่อนส่งต่อให้ทีม</div>`)
       : un ? `<button class="btn sm" data-action="fbRead" data-v="${f.id}">✓ รับทราบ</button>` : `<span class="faint">✓ รับทราบแล้ว</span>`;
@@ -906,9 +907,9 @@
       <div style="margin-top:8px;white-space:pre-wrap">${esc(f.detail)}</div><div class="faint" style="margin-top:6px">บันทึกโดย ${esc(f.by)}</div>${hrq ? act : ""}</div></div>`;
   };
   PAGES.feedback = () => {
-    const all = fbSeen(), ed = canEdit("feedback"), me = isStaff() ? meBill() : "", q = all.filter((f) => f.status === "hr");
+    const all = fbSeen(), ed = canEdit("feedback"), me = isStaff() ? meBill() : "", q = all.filter((f) => !released(f));
     const t = S.fbTab || (isHR() && q.length ? "hr" : "all");
-    const list = all.filter((f) => t === "all" ? released(f) : t === "hr" ? f.status === "hr" : t === "mine" ? f.staff === me && released(f) : t === "owner" ? f.src === "owner" && released(f) : released(f) && f.cat === t);
+    const list = all.filter((f) => t === "all" ? released(f) : t === "hr" ? !released(f) : t === "mine" ? f.staff === me && released(f) : t === "owner" ? f.src === "owner" && released(f) : released(f) && f.cat === t);
     const n = (fn) => all.filter((f) => released(f) && fn(f)).length;
     return `
     <div class="callout info" style="margin-bottom:16px"><span>📮 ลำดับ: แอดมินบันทึกเรื่องจากลูกค้า หรือเจ้าของเขียนจดหมาย → <b>ฝ่ายบุคคลคัดกรองและเลือกด้าน</b> (Quality / Service / การทำงาน) → ส่งต่อให้ทุกตำแหน่งเห็น · เรื่องที่ระบุช่าง จะถึงช่างคนนั้นด้วย</span></div>

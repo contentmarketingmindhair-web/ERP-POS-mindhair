@@ -93,6 +93,9 @@
     await load("js/real.js"); await load("js/app.js");
   }
 
+  // ถ้ามีเวอร์ชันใหม่บนเว็บ แต่เบราว์เซอร์ยังจำหน้าเก่าไว้ ให้โหลดใหม่อัตโนมัติ
+  (async () => { try { const v = (await (await fetch(`version.txt?t=${Date.now()}`, { cache: "no-store" })).text()).trim();
+    if (v && v !== V && sessionStorage.getItem("mh_upd") !== v) { sessionStorage.setItem("mh_upd", v); await fetch(location.pathname, { cache: "reload" }); location.reload(); } } catch (e) {} })();
   (async () => {
     await load("js/config.js"); await load("js/data.js");
     if (!window.MH_API) { await load("js/realdata.js"); await load("js/real.js"); await load("js/app.js"); return; }
