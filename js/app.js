@@ -882,7 +882,8 @@
   // ด้านของเรื่อง (HR เป็นคนจัด)
   const FB_CAT = { quality: ["✂️ Quality · ผลงาน", "info"], service: ["🤝 Service · การต้อนรับ", "warn"], work: ["🧴 การทำงาน", "muted"] };
   // ลำดับ: แอดมินบันทึกเรื่องลูกค้า / เจ้าของเขียนจดหมาย → ไปที่ HR ก่อน → HR เลือกด้าน แล้วส่งต่อ → ทุกตำแหน่งเห็นตามสิทธิ์
-  const isHR = () => ["hr", "owner"].includes(S.role);
+  const isHR = () => ["hr", "owner"].includes(S.role); // เห็นคิวรอคัดกรอง
+  const canScreen = () => S.role === "hr"; // เลือกด้านและส่งต่อได้เฉพาะฝ่ายบุคคล
   const fbAll = () => D.getSet("feedback", []);
   // เรื่องเก่าที่ยังไม่มีด้าน ให้กลับไปรอ HR คัดกรอง
   const released = (f) => f.status === "out" || (!f.status && !!f.cat);
@@ -892,11 +893,11 @@
     const mine = (f) => f.by === ROLES[S.role].who;
     return all.filter((f) => (released(f) || isHR() || mine(f)) && (ROLES[S.role].all || f.br === ROLES[S.role].branch || !f.br));
   };
-  const fbUnread = (f) => (!released(f) ? isHR() : !(f.read || []).includes(S.role + ":" + (isStaff() ? meBill() : "")));
+  const fbUnread = (f) => (!released(f) ? canScreen() : !(f.read || []).includes(S.role + ":" + (isStaff() ? meBill() : "")));
   const fbCard = (f, me) => {
     const un = fbUnread(f), hrq = !released(f);
     const tags = `${f.src === "owner" ? "" : pill(FB_TYPE[f.type] || FB_TYPE.comment)}${f.type === "comment" && f.tone ? pill(FB_TONE[f.tone]) : ""}${f.cat ? pill(FB_CAT[f.cat]) : ""}${f.staff ? pill([(f.staff === me ? "ถึงคุณ · " : "ช่าง ") + f.staff, "info"]) : pill(["ทั้งร้าน", "muted"])}${hrq ? pill(["รอ HR คัดกรอง", "warn"]) : ""}`;
-    const act = hrq ? (isHR() ? `<div class="row mt" style="gap:6px;flex-wrap:wrap"><span class="faint">เลือกด้านแล้วส่งต่อ:</span>${Object.entries(FB_CAT).map(([k, v]) => `<button class="btn sm ${f.cat === k ? "primary" : ""}" data-action="fbCat" data-id="${f.id}" data-v="${k}">${v[0]}</button>`).join("")}<button class="btn sm primary" data-action="fbRelease" data-v="${f.id}" ${f.cat ? "" : "disabled"}>📤 ส่งต่อให้ทีม</button></div>` : `<div class="faint mt">ส่งถึง HR แล้ว · รอคัดกรองก่อนส่งต่อให้ทีม</div>`)
+    const act = hrq ? (canScreen() ? `<div class="row mt" style="gap:6px;flex-wrap:wrap"><span class="faint">เลือกด้านแล้วส่งต่อ:</span>${Object.entries(FB_CAT).map(([k, v]) => `<button class="btn sm ${f.cat === k ? "primary" : ""}" data-action="fbCat" data-id="${f.id}" data-v="${k}">${v[0]}</button>`).join("")}<button class="btn sm primary" data-action="fbRelease" data-v="${f.id}" ${f.cat ? "" : "disabled"}>📤 ส่งต่อให้ทีม</button></div>` : `<div class="faint mt">⏳ อยู่ที่ฝ่ายบุคคล · รอ HR เลือกด้านและส่งต่อให้ทีม</div>`)
       : un ? `<button class="btn sm" data-action="fbRead" data-v="${f.id}">✓ รับทราบ</button>` : `<span class="faint">✓ รับทราบแล้ว</span>`;
     if (f.src === "owner") return `<div class="letter ${un ? "unread" : ""}"><div class="seal">MH</div>
       <div class="letter-head">✉️ จดหมายจากเจ้าของ${f.staff ? ` · ถึง${f.staff === me ? "คุณ" : ""} ${esc(f.staff)}` : " · ถึงทีม Mind Hair"}</div>
@@ -1199,8 +1200,8 @@
     fbSave: () => { const f = S.fb; if (!f.type) { f.err = "เลือกหมวด"; render(); return; } if (!f.detail.trim()) { f.err = "ใส่รายละเอียด"; render(); return; } const l = fbAll().slice(); l.unshift({ id: "f" + Date.now().toString(36), src: "customer", status: "hr", date: D.today, type: f.type, tone: f.type === "comment" ? f.tone : "", br: f.br, staff: f.staff, channel: f.channel, cust: f.cust.trim(), detail: f.detail.trim(), by: ROLES[S.role].who, read: [] }); D.setSet("feedback", l); S.modal = null; toast("ส่งให้ฝ่ายบุคคลคัดกรองแล้ว"); render(); },
     fbLetter: () => { S.fl = { br: "", staff: "", tone: "praise", detail: "", err: "" }; S.modal = letterModal; render(); },
     fbLetterSave: () => { const f = S.fl; if (!f.detail.trim()) { f.err = "เขียนข้อความ"; render(); return; } const l = fbAll().slice(); l.unshift({ id: "f" + Date.now().toString(36), src: "owner", status: "hr", date: D.today, type: "comment", tone: f.tone, br: f.br, staff: f.staff, channel: "จดหมายจากเจ้าของ", cust: "", detail: f.detail.trim(), by: ROLES[S.role].who, read: [] }); D.setSet("feedback", l); S.modal = null; toast("ส่งจดหมายให้ฝ่ายบุคคลแล้ว"); render(); },
-    fbCat: (d) => { D.setSet("feedback", fbAll().map((f) => (f.id === d.id ? { ...f, cat: d.v } : f))); render(); },
-    fbRelease: (d) => { const x = fbAll().find((f) => f.id === d.v); if (!x || !x.cat) return toast("เลือกด้านก่อน"); D.setSet("feedback", fbAll().map((f) => (f.id === d.v ? { ...f, status: "out", hrBy: ROLES[S.role].who } : f))); toast(x.staff ? `ส่งต่อให้ทีม และช่าง${x.staff}แล้ว` : "ส่งต่อให้ทีมแล้ว"); render(); },
+    fbCat: (d) => { if (!canScreen()) return toast("เฉพาะฝ่ายบุคคล"); D.setSet("feedback", fbAll().map((f) => (f.id === d.id ? { ...f, cat: d.v } : f))); render(); },
+    fbRelease: (d) => { if (!canScreen()) return toast("เฉพาะฝ่ายบุคคล"); const x = fbAll().find((f) => f.id === d.v); if (!x || !x.cat) return toast("เลือกด้านก่อน"); D.setSet("feedback", fbAll().map((f) => (f.id === d.v ? { ...f, status: "out", hrBy: ROLES[S.role].who } : f))); toast(x.staff ? `ส่งต่อให้ทีม และช่าง${x.staff}แล้ว` : "ส่งต่อให้ทีมแล้ว"); render(); },
     fbRead: (d) => { const k = S.role + ":" + (isStaff() ? meBill() : ""); const l = fbAll().map((f) => (f.id === d.v ? { ...f, read: [...(f.read || []), k] } : f)); D.setSet("feedback", l); render(); },
     tmNav: (d) => { S.tmDate = addDays(S.tmDate || D.today, +d.v); render(); },
     tmToday: () => { S.tmDate = D.today; render(); },
