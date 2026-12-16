@@ -17,7 +17,7 @@
       generatedAt: `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`, today, branches: t.branches, serviceCats: cats, bills,
       customers: t.customers.map((c) => ({ ...c, note: c.note || "", last: c.last || "-" })),
       appts: t.appointments.map((a) => ({ ...a, start: +a.start, end: +a.end })),
-      stock: t.stock, leaves: t.leaves, expenses: t.expenses, payroll: t.payroll, clock: t.clock || [],
+      stock: t.stock, leaves: t.leaves, expenses: t.expenses, payroll: t.payroll, clock: t.clock || [], staff: t.staff || [], settings: t.settings || [],
     };
   }
   (async () => {

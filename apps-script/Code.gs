@@ -17,6 +17,8 @@ const TABLES = {
   services: { id: 'id', num: ['price'] },
   branches: { id: 'code' },
   meta: { id: 'key' },
+  staff: { id: 'name', num: ['rate'] },
+  settings: { id: 'key' },
 };
 
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }

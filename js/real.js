@@ -13,7 +13,7 @@
   let ST = {};
   const DRIVE = !!window.MH_DRIVE;
   if (!DRIVE) { try { ST = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { ST = {}; } }
-  const blank = { newCust: [], custEdit: {}, newBills: [], billPaid: {}, newAppts: [], apptEdit: {}, newLeaves: [], leaveEdit: {}, stockEdit: {}, newStock: [], expenses: [], clock: [] };
+  const blank = { newCust: [], custEdit: {}, newBills: [], billPaid: {}, newAppts: [], apptEdit: {}, newLeaves: [], leaveEdit: {}, stockEdit: {}, newStock: [], expenses: [], clock: [], settings: {}, staff: {}, svcEdit: {}, newSvc: [] };
   for (const k in blank) if (!ST[k]) ST[k] = blank[k];
   window.MH_STORE = ST;
   window.MH_SAVE = DRIVE ? () => {} : () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { console.warn(e); } };
@@ -36,7 +36,7 @@
     }
     window.MH_ONSYNC && window.MH_ONSYNC();
   };
-  const IDK = { customers: "id", bills: "no", appointments: "id", stock: "key", leaves: "id", expenses: "id", clock: "id" };
+  const IDK = { staff: "name", settings: "key", services: "id", customers: "id", bills: "no", appointments: "id", stock: "key", leaves: "id", expenses: "id", clock: "id" };
   function sync(table, row, noTimer) {
     if (!DRIVE) return;
     const r = { ...row }; delete r._row; if (table === "stock") r.key = r.br + "|" + r.code;
@@ -118,4 +118,42 @@
     todays().forEach((a) => { if (a.assist && !seen.has(a.assist)) seen.set(a.assist, { id: a.assist, nick: a.assist, level: "ผู้ช่วย", branch: b, role: "ผู้ช่วย" }); });
     return [...seen.values()];
   });
+
+  // ---------- ตั้งค่า (สิทธิ์ตามบทบาท, แชทบอท) ----------
+  if (DRIVE) { (R.settings || []).forEach((r) => { try { ST.settings[r.key] = JSON.parse(r.value); } catch (e) { ST.settings[r.key] = r.value; } }); (R.staff || []).forEach((r) => { ST.staff[r.name] = { role: r.role, branch: r.branch, rate: +r.rate || 0 }; }); }
+  D.getSet = (k, def) => (ST.settings[k] === undefined ? def : ST.settings[k]);
+  D.setSet = (k, v) => { ST.settings[k] = v; window.MH_SAVE(); sync("settings", { key: k, value: JSON.stringify(v) }); };
+
+  // ---------- บริการ & ราคา ----------
+  const svcRow = (c, it) => ({ id: it.id, cat: c.id, catName: c.name, icon: c.icon, name: it.name, price: it.price });
+  D.serviceCats.forEach((c) => c.items.forEach((it) => ST.svcEdit[it.id] && Object.assign(it, ST.svcEdit[it.id])));
+  ST.newSvc.forEach((r) => { const c = D.serviceCats.find((x) => x.id === r.cat); if (c && !c.items.some((i) => i.id === r.id)) c.items.push({ id: r.id, name: r.name, price: r.price }); });
+  D.editSvc = (catId, id, patch) => { const c = D.serviceCats.find((x) => x.id === catId), it = c.items.find((i) => i.id === id); Object.assign(it, patch); const n = ST.newSvc.find((r) => r.id === id); if (n) Object.assign(n, patch); else ST.svcEdit[id] = { ...(ST.svcEdit[id] || {}), ...patch }; window.MH_SAVE(); sync("services", svcRow(c, it)); };
+  D.addSvc = (catId, name, price) => { const c = D.serviceCats.find((x) => x.id === catId), it = { id: "n" + Date.now().toString(36), name, price }; c.items.push(it); ST.newSvc.push({ ...it, cat: catId }); window.MH_SAVE(); sync("services", svcRow(c, it)); return it; };
+
+  // ---------- พนักงาน & อัตราค่าคอม ----------
+  // ผู้ช่วย = 5% คงที่ · ช่าง = % ที่ตั้งได้รายคน (ค่าเริ่มต้นประเมินจากค่าคอมระบบเดิม ÷ ยอดบิลของช่างคนนั้น)
+  D.ASSIST_RATE = 5;
+  let staffCache = null;
+  const buildStaff = () => {
+    const m = new Map(), since = new Date(Date.parse(R.today) - 120 * 864e5).toISOString().slice(0, 10);
+    const add = (name, role, b) => { if (!name || name === "ยังไม่ระบุช่าง") return; const x = m.get(name); if (!x) m.set(name, { name, role, branch: b, n: { [b]: 1 } }); else { x.n[b] = (x.n[b] || 0) + 1; if (role === "ช่าง") x.role = "ช่าง"; } };
+    bills.filter((x) => x.date >= since).forEach((x) => { add(x.stylist, "ช่าง", x.br); add(x.assist, "ผู้ช่วย", x.br); });
+    R.appts.filter((a) => a.date >= since).forEach((a) => { add(a.stylist, "ช่าง", a.br); add(a.assist, "ผู้ช่วย", a.br); });
+    const rev = {}; bills.filter((b) => b.paid && b.date >= "2026-08-27" && b.date <= R.generatedAt.slice(0, 10)).forEach((b) => b.stylist && (rev[b.stylist] = (rev[b.stylist] || 0) + b.total));
+    return [...m.values()].map((x) => {
+      const branch = Object.entries(x.n).sort((a, b) => b[1] - a[1])[0][0];
+      const pr = (R.payroll || []).find((p) => p.name === x.name);
+      let rate = x.role === "ผู้ช่วย" ? D.ASSIST_RATE : 10;
+      if (x.role === "ช่าง" && pr && rev[x.name]) { const r = Math.round((pr.comm / rev[x.name]) * 200) / 2; if (r >= 3 && r <= 40) rate = r; }
+      const o = { name: x.name, role: x.role, branch, rate, ...(ST.staff[x.name] || {}) };
+      if (o.role === "ผู้ช่วย") o.rate = D.ASSIST_RATE;
+      return o;
+    }).sort((a, b) => a.branch.localeCompare(b.branch) || (a.role === b.role ? a.name.localeCompare(b.name, "th") : a.role === "ช่าง" ? -1 : 1));
+  };
+  D.staffAll = () => (staffCache = staffCache || buildStaff());
+  D.staffBy = (name) => D.staffAll().find((x) => x.name === name);
+  D.setStaff = (name, patch) => { ST.staff[name] = { ...(ST.staff[name] || {}), ...patch }; const x = D.staffBy(name); if (x) { Object.assign(x, patch); if (x.role === "ผู้ช่วย") x.rate = D.ASSIST_RATE; } window.MH_SAVE(); sync("staff", { name, role: x.role, branch: x.branch, rate: x.rate, active: true }); };
+  // ค่าคอมของแต่ละบิล: ช่างหลักได้ % ของยอดบิล ผู้ช่วยได้ 5%
+  D.billComm = (b) => { const s = b.stylist && D.staffBy(b.stylist), out = []; if (b.stylist) out.push({ name: b.stylist, role: "ช่าง", rate: s ? s.rate : 10, amt: (b.total * (s ? s.rate : 10)) / 100 }); if (b.assist) out.push({ name: b.assist, role: "ผู้ช่วย", rate: D.ASSIST_RATE, amt: (b.total * D.ASSIST_RATE) / 100 }); return out; };
 })();
