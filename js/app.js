@@ -80,6 +80,12 @@
   // ---------- render ----------
   function render() {
     window.MH_BRANCH = S.branch;
+    if (S.loggedOut) {
+      $("#app").innerHTML = `<div class="login"><div class="card login-card"><div class="brand" style="text-align:center"><div class="brand-name" style="font-size:30px">MIND HAIR</div><div class="brand-sub">SEEK YOUR STYLE</div></div>
+        <h3 style="text-align:center;margin:20px 0 6px">เข้าสู่ระบบ</h3><div class="faint" style="text-align:center;margin-bottom:16px">ต้นแบบ: เลือกตำแหน่งเพื่อเข้าใช้งาน (ระบบจริงใช้รหัสพนักงาน + PIN)</div>
+        ${Object.entries(ROLES).map(([r, v]) => `<button class="btn xl block" style="margin-bottom:10px" data-action="login" data-v="${r}">${v.name}</button>`).join("")}</div></div>`;
+      return;
+    }
     const route = (location.hash.replace("#/", "") || HOME[S.role]).split("?")[0];
     const allowed = NAV.flatMap((g) => g.items).filter((i) => i.roles.includes(S.role)).map((i) => i.id);
     const page = allowed.includes(route) ? route : HOME[S.role];
@@ -120,8 +126,8 @@
       }).join("")}
       <div class="sidebar-foot">
         <div class="me"><div class="avatar">${r.who.slice(0, 1)}</div><div class="lbl"><b>${r.who}</b><small>${r.name}</small></div></div>
-        <button class="nav-item" title="ตั้งค่า"><span class="ico">⚙️</span><span class="lbl">ตั้งค่า</span></button>
-        <button class="nav-item" title="ออกจากระบบ"><span class="ico">↩</span><span class="lbl">ออกจากระบบ</span></button>
+        <button class="nav-item" title="ตั้งค่า" data-action="settings"><span class="ico">⚙️</span><span class="lbl">ตั้งค่า</span></button>
+        <button class="nav-item" title="ออกจากระบบ" data-action="logout"><span class="ico">↩</span><span class="lbl">ออกจากระบบ</span></button>
       </div>
     </aside>`;
   }
@@ -217,7 +223,7 @@
             ${top.map((s2, i) => `<tr><td>${i + 1}</td><td>${s2.name.split("|")[0]}</td><td>${s2.name.split("|")[1]}</td><td class="r num">฿${baht(s2.v)}</td></tr>`).join("") || `<tr><td colspan="4"><div class="empty">ยังไม่มีข้อมูล</div></td></tr>`}
           </tbody></table></div></div>
       </div>
-      <div class="row end mt"><button class="btn">⬇ ส่งออก Excel</button><button class="btn">🖨 พิมพ์รายงาน</button></div>`;
+      <div class="row end mt no-print"><button class="btn" data-action="exportDash">⬇ ส่งออก Excel (ทุกบิล)</button><button class="btn" data-action="print">🖨 พิมพ์รายงาน</button></div>`;
   };
 
   // ---------- POS: แท็บ เปิดบิลใหม่ / ประวัติบิล ----------
@@ -276,7 +282,8 @@
             ${b.pts ? `<div class="faint">ลูกค้าได้ +${b.pts} แต้ม</div>` : ""}
           </div>
         </div>
-        <div class="drawer-f"><button class="btn xl" style="flex:1" data-action="toast" data-msg="พิมพ์ใบเสร็จ (ตัวอย่าง)">🖨 พิมพ์ใบเสร็จ</button>${c ? `<button class="btn primary xl" style="flex:1" data-action="custGo" data-v="${c.id}">👤 ดูลูกค้า</button>` : ""}</div>
+        ${b.paid ? "" : `<div class="drawer-f" style="border-top:0;padding-bottom:0;flex-wrap:wrap"><div class="faint" style="width:100%">ปิดบิลนี้ด้วย</div>${[["CASH", "💵 เงินสด"], ["TRANSFER", "🏦 โอน"], ["CREDIT_CARD", "💳 บัตร"], ["QR", "📱 QR"]].map(([m, t]) => `<button class="btn" style="flex:1" data-action="payUnpaid" data-v="${b.no}" data-m="${m}">${t}</button>`).join("")}</div>`}
+        <div class="drawer-f"><button class="btn xl" style="flex:1" data-action="printBill">🖨 พิมพ์ใบเสร็จ</button>${c ? `<button class="btn primary xl" style="flex:1" data-action="custGo" data-v="${c.id}">👤 ดูลูกค้า</button>` : ""}</div>
       </div></div>`;
     };
   }
@@ -400,48 +407,77 @@
 
   // ---------- จองคิว: มุมมองรายช่าง ----------
   PAGES.booking = () => {
+    const date = S.bookDate || D.today, view = S.bookView || "day";
     const H0 = 9, H1 = 21, span = H1 - H0;
-    const lanes = D.stylists.filter((s) => s.role === "ช่าง" && !s.billsOnly);
-    const nowH = nowH0();
-    const ch = {}; D.appts.forEach((a) => (ch[a.channel] = (ch[a.channel] || 0) + 1));
-    const counts = Object.fromEntries(Object.keys(APPT).map((s) => [s, D.appts.filter((a) => a.status === s).length]));
-    return `
+    const list = D.apptsOn(date);
+    const ch = {}; list.forEach((a) => (ch[a.channel] = (ch[a.channel] || 0) + 1));
+    const counts = Object.fromEntries(Object.keys(APPT).map((s) => [s, list.filter((a) => a.status === s).length]));
+    const head = `
       <div class="row" style="justify-content:space-between;margin-bottom:16px">
         <div class="row">
-          <button class="btn sm">‹</button><b style="font-size:18px">${thLong(D.today)}</b><button class="btn sm">›</button>
-          <div class="seg"><button class="on">วัน</button><button>สัปดาห์</button><button>เดือน</button></div>
+          <button class="btn sm" data-action="bookNav" data-v="-1" aria-label="ก่อนหน้า">‹</button>
+          <b style="font-size:18px;min-width:150px;text-align:center">${view === "month" ? `${MON[+date.slice(5, 7) - 1]} ${+date.slice(0, 4) + 543}` : view === "week" ? `${thd(weekStart(date))} – ${thd(addDays(weekStart(date), 6))}` : thLong(date)}</b>
+          <button class="btn sm" data-action="bookNav" data-v="1" aria-label="ถัดไป">›</button>
+          ${date !== D.today ? `<button class="btn sm ghost" data-action="bookToday">วันนี้</button>` : ""}
+          <div class="seg">${[["day", "วัน"], ["week", "สัปดาห์"], ["month", "เดือน"]].map(([v, t]) => `<button class="${view === v ? "on" : ""}" data-action="bookView" data-v="${v}">${t}</button>`).join("")}</div>
         </div>
         <button class="btn primary" data-action="newAppt">+ นัดใหม่</button>
-      </div>
-
+      </div>`;
+    if (view !== "day") return head + bookingCal(date, view);
+    // จัดคิวที่เวลาทับกันให้แยกเป็นแถวในช่างคนเดียวกัน
+    const names = [...new Set([...D.stylists.filter((s) => s.role === "ช่าง" && !s.billsOnly).map((s) => s.id), ...list.map((a) => a.stylist)])];
+    const lanes = names.map((n) => {
+      const rows = [];
+      list.filter((a) => a.stylist === n).sort((a, b) => a.start - b.start).forEach((a) => { let r = rows.findIndex((end) => end <= a.start + 0.01); if (r < 0) { r = rows.length; rows.push(0); } rows[r] = a.end; a._row = r; });
+      return { id: n, rows: Math.max(1, rows.length), level: n === "ยังไม่ระบุช่าง" ? "รอจัดช่าง" : "ช่าง" };
+    });
+    const nowH = date === D.today ? nowH0() : -1;
+    return head + `
       <div class="grid g-4" style="margin-bottom:16px">
-        <div class="card kpi"><div class="label">คิววันนี้</div><div class="value num">${D.appts.length}</div><div class="faint">${Object.entries(ch).map(([a, b]) => a + " " + b).join(" · ") || "-"}</div></div>
+        <div class="card kpi"><div class="label">คิว${date === D.today ? "วันนี้" : "วันนั้น"}</div><div class="value num">${list.length}</div><div class="faint">${Object.entries(ch).map(([a, b]) => a + " " + b).join(" · ") || "-"}</div></div>
         <div class="card kpi"><div class="label">มาแล้ว</div><div class="value num">${counts.in + counts.done + counts.paid}</div></div>
         <div class="card kpi"><div class="label">ยังไม่มา</div><div class="value num">${counts.booked}</div></div>
-        <div class="card kpi alert"><div class="label">ไม่มา</div><div class="value num">${counts.noshow}</div><a href="#/booking" data-action="toast" data-msg="ส่ง LINE เตือนลูกค้า (ตัวอย่าง)">ส่งข้อความหาลูกค้า →</a></div>
+        <div class="card kpi alert"><div class="label">ไม่มา</div><div class="value num">${counts.noshow}</div><a href="#/booking" data-action="remind">ส่งข้อความหาลูกค้า →</a></div>
       </div>
-
       <div class="card">
-        <div class="card-h"><h3>ตารางช่าง · ${S.branch === "ALL" ? "งามวงศ์วาน" : branchLabel()}</h3>
-          <div class="right legend">${Object.entries(APPT).filter(([k2]) => k2 !== "paid").map(([, [t, c]]) => `<span class="pill ${c}">${t}</span>`).join("")}</div></div>
+        <div class="card-h"><h3>ตารางช่าง · ${brName(D.oneBranch())}</h3>
+          <div class="right legend">${Object.entries(APPT).map(([, [t, c]]) => `<span class="pill ${c}">${t}</span>`).join("")}</div></div>
         <div class="card-b timeline">
           <div class="tl-grid" style="grid-template-columns:140px repeat(${span}, 1fr)">
             <div></div>${Array.from({ length: span }, (_, i) => `<div class="tl-head">${String(H0 + i).padStart(2, "0")}:00</div>`).join("")}
-            ${lanes.length ? "" : `<div class="empty" style="grid-column:1/-1">ยังไม่มีคิววันนี้ในสาขานี้</div>`}${lanes.map((s) => `
-              <div class="tl-name">${s.nick}<small>${s.level}${s.off ? " · หยุดวันนี้" : ""}</small></div>
-              <div class="tl-lane ${s.off ? "off" : ""}" style="grid-column: span ${span}">
+            ${lanes.length ? "" : `<div class="empty" style="grid-column:1/-1">ยังไม่มีคิววันนี้ในสาขานี้ · กด + นัดใหม่</div>`}${lanes.map((s) => `
+              <div class="tl-name">${s.id}<small>${s.level}</small></div>
+              <div class="tl-lane" style="grid-column: span ${span};height:${s.rows * 54 + 10}px" data-action="slot" data-s="${esc(s.id)}" title="กดช่องว่างเพื่อจองคิว">
                 ${nowH > H0 && nowH < H1 ? `<div class="now-line" style="left:${((nowH - H0) / span) * 100}%"></div>` : ""}
-                ${D.appts.filter((a) => a.stylist === s.id).map((a) => `
-                  <div class="appt ${a.status}" style="left:${((a.start - H0) / span) * 100}%;width:${((a.end - a.start) / span) * 100}%" data-action="openAppt" data-v="${a.id}">
-                    <b>${custOr(a.cust).name}</b>${hhmm(a.start)}–${hhmm(a.end)} · ${a.svc}
+                ${list.filter((a) => a.stylist === s.id).map((a) => `
+                  <div class="appt ${a.status}" style="left:${((Math.max(a.start, H0) - H0) / span) * 100}%;width:${((Math.min(a.end, H1) - Math.max(a.start, H0)) / span) * 100}%;top:${5 + a._row * 54}px;height:48px" data-action="openAppt" data-v="${a.id}">
+                    <b>${custOr(a.cust).name}</b>${hhmm(a.start)}–${hhmm(a.end)} · ${esc(a.svc)}
                   </div>`).join("")}
-                ${s.off ? `<div class="faint" style="padding:20px">หยุด (อนุมัติแล้ว)</div>` : ""}
               </div>`).join("")}
           </div>
-          <div class="faint mt">💡 ช่องว่างในตาราง = ช่างว่าง กดเพื่อจองได้ทันที · ระบบเตือนถ้าเวลาชนกัน · เส้นแดง = เวลาตอนนี้</div>
+          <div class="faint mt">💡 กดช่องว่างในแถวของช่าง = จองคิวเวลานั้นทันที · ระบบเตือนถ้าเวลาชนกัน · เส้นแดง = เวลาตอนนี้</div>
         </div>
       </div>`;
   };
+  const weekStart = (iso) => { const d = new Date(iso + "T00:00:00").getDay(); return addDays(iso, -((d + 6) % 7)); };
+  function bookingCal(date, view) {
+    if (view === "week") {
+      const ws = weekStart(date);
+      const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+      return `<div class="week-grid">${days.map((d) => {
+        const l = D.apptsOn(d).sort((a, b) => a.start - b.start);
+        return `<div class="card week-day ${d === D.today ? "today" : ""}"><div class="card-h"><h3 style="cursor:pointer" data-action="bookGo" data-v="${d}">${thLong(d).split(" ").slice(0, 3).join(" ")}</h3><span class="hint">${l.length} คิว</span></div>
+          <div class="card-b">${l.map((a) => `<button class="queue-item" data-action="openAppt" data-v="${a.id}"><span class="time num">${hhmm(a.start)}</span><span class="who"><b>${custOr(a.cust).name}</b><small>${esc(a.svc)} · ${a.stylist}</small></span></button>`).join("") || `<div class="faint">ว่าง</div>`}</div></div>`;
+      }).join("")}</div>`;
+    }
+    const first = date.slice(0, 8) + "01", start = weekStart(first);
+    const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+    const all = D.apptsRange(cells[0], cells[41]);
+    return `<div class="card"><div class="card-b"><div class="month-grid">${["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"].map((d) => `<div class="mh">${d}</div>`).join("")}${cells.map((d) => {
+      const n = all.filter((a) => a.date === d).length;
+      return `<button class="mday ${d.slice(0, 7) !== date.slice(0, 7) ? "out" : ""} ${d === D.today ? "today" : ""}" data-action="bookGo" data-v="${d}"><span>${+d.slice(8)}</span>${n ? `<b>${n} คิว</b>` : ""}</button>`;
+    }).join("")}</div><div class="faint mt">กดวันที่เพื่อดูตารางช่างของวันนั้น</div></div></div>`;
+  }
 
   // ---------- ลูกค้า ----------
   PAGES.customers = () => {
@@ -474,31 +510,37 @@
         <div class="card-b">
           <div class="row"><div class="avatar" style="width:56px;height:56px;font-size:22px">${c.name.replace("คุณ", "").slice(0, 1)}</div>
             <div style="flex:1"><b style="font-size:20px">${c.name}</b><div class="faint">${c.id} · ${c.phone} · ยอดรวม ฿${baht(hist.reduce((a2, h) => a2 + h.total, 0))}</div></div>
-            <button class="btn sm">✏️ แก้ไข</button></div>
+            <button class="btn sm" data-action="custEdit" data-v="${c.id}">✏️ แก้ไข</button></div>
           <div class="grid g-3 mt">
             <div class="card kpi" style="padding:12px"><div class="label">แต้ม</div><div class="value num" style="font-size:24px">${c.points}</div></div>
             <div class="card kpi" style="padding:12px"><div class="label">มาแล้ว</div><div class="value num" style="font-size:24px">${c.bills}</div></div>
             <div class="card kpi" style="padding:12px"><div class="label">PDPA</div><div style="margin-top:6px">${c.pdpa ? pill(["ยินยอมแล้ว", "ok"]) : pill(["ยังไม่ยินยอม", "bad"])}</div></div>
           </div>
           ${c.note ? `<div class="callout warn mt">📌 ${esc(c.note)}</div>` : ""}
-          <div class="tabs mt"><button class="on">ประวัติ</button><button>แบบประเมินผม</button><button>คูปอง / แต้ม</button></div>
+          <div class="tabs mt">${[["hist", "ประวัติ"], ["assess", "แบบประเมินผม"], ["coupon", "คูปอง / แต้ม"]].map(([v, t]) => `<button class="${(S.custTab || "hist") === v ? "on" : ""}" data-action="custTab" data-v="${v}">${t}</button>`).join("")}</div>
+          ${(S.custTab || "hist") === "assess" ? `<div class="stack">
+            ${c.note ? `<div class="callout warn">📌 ${esc(c.note)}</div>` : ""}
+            <dl class="dl"><dt>PDPA</dt><dd>${c.pdpa ? "ยินยอมแล้ว" : "ยังไม่ยินยอม"}</dd><dt>มาแล้ว</dt><dd>${c.bills} ครั้ง · ล่าสุด ${c.last}</dd><dt>บริการที่ทำบ่อย</dt><dd>${[...new Set(hist.flatMap((h) => h.items.map((i) => CATN[i.cat] || i.cat)))].slice(0, 4).join(", ") || "-"}</dd><dt>ช่างประจำ</dt><dd>${Object.entries(hist.reduce((m, h) => (h.stylist && (m[h.stylist] = (m[h.stylist] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n, k2]) => `${n} (${k2})`).join(", ") || "-"}</dd></dl>
+            <div class="faint">แบบประเมินผมฉบับเต็ม (รูปก่อน-หลัง ลายเซ็น) ระบบเดิมเก็บแยกไว้ ยังไม่ได้ดึงมาในต้นแบบนี้ · แก้ข้อควรระวังได้ที่ปุ่ม ✏️ แก้ไข</div></div>`
+          : (S.custTab || "hist") === "coupon" ? `<div class="stack"><div class="card kpi" style="padding:12px"><div class="label">แต้มคงเหลือ</div><div class="value num">${c.points}</div><div class="faint">ทุก 200 บาท = 1 แต้ม</div></div>
+            ${[["คูปอง 50 บาท", 10], ["คูปอง 200 บาท", 30], ["ทรีทเมนต์ Collagen ฟรี", 50]].map(([n, pt]) => `<div class="todo"><div><div class="t">${n}</div><div class="faint">ใช้ ${pt} แต้ม</div></div><button class="btn sm ${c.points >= pt ? "primary" : ""}" style="margin-left:auto" data-action="redeem" data-c="${c.id}" data-n="${n}" data-p="${pt}" ${c.points >= pt ? "" : "disabled"}>แลก</button></div>`).join("")}</div>` : `
           <table class="table rtable"><tbody>
             ${hist.slice(0, 20).map((h) => `<tr class="click" data-action="openBill" data-v="${h.no}"><td><b>${esc(h.items.map((i) => i.name).join(", ") || "-")}</b><div class="faint">${thd(h.date)} · ${brName(h.br)}${h.stylist ? " · ช่าง" + h.stylist : ""}</div></td><td class="r num">฿${baht(h.total)}</td></tr>`).join("") || `<tr><td><div class="empty">ยังไม่มีบิล (มีแค่คิวจอง)</div></td></tr>`}
           </tbody></table>
-          ${hist.length > 20 ? `<div class="faint">แสดง 20 จาก ${hist.length} บิล</div>` : ""}
-          <div class="row mt"><button class="btn primary" onclick="location.hash='#/pos'">🧾 เปิดบิลให้ลูกค้านี้</button><button class="btn">📅 นัดคิว</button></div>
+          ${hist.length > 20 ? `<div class="faint">แสดง 20 จาก ${hist.length} บิล</div>` : ""}`}
+          <div class="row mt"><button class="btn primary" data-action="custBill" data-v="${c.id}">🧾 เปิดบิลให้ลูกค้านี้</button><button class="btn" data-action="newAppt" data-c="${c.id}">📅 นัดคิว</button></div>
         </div></div>` : ""}
     </div>`;
   };
 
   // ---------- สต็อก ----------
-  PAGES.stock = () => {
-    const q = S.stockQ.trim().toLowerCase();
-    const rows = D.stock.filter((s) => {
+  const stockRows = () => { const q = S.stockQ.trim().toLowerCase(); return D.stock.filter((s) => {
       const st = stockState(s)[0];
       const f = S.stockFilter === "all" || (S.stockFilter === "low" && (st === "หมด" || st === "ใกล้หมด")) || (S.stockFilter === "over" && st === "เกินสต็อก");
       return f && (!q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q) || s.br.toLowerCase() === q);
-    });
+    }); };
+  PAGES.stock = () => {
+    const rows = stockRows();
     const low = D.stock.filter((s) => s.qty < s.min).length;
     return `
       <div class="grid g-4" style="margin-bottom:16px">
@@ -511,14 +553,14 @@
         <div class="row" style="margin-bottom:12px">
           <input class="input" style="flex:1;min-width:200px" placeholder="🔍 ค้นหาชื่อสินค้า หรือ รหัส" value="${esc(S.stockQ)}" data-input="stockQ">
           <div class="seg">${[["low", `ต้องสั่ง (${low})`], ["over", "เกินสต็อก"], ["all", "ทั้งหมด"]].map(([v, t]) => `<button class="${S.stockFilter === v ? "on" : ""}" data-action="stockFilter" data-v="${v}">${t}</button>`).join("")}</div>
-          <button class="btn">📋 นับสต็อก</button><button class="btn">+ เพิ่มสินค้า</button>
-          ${S.stockFilter === "low" ? `<button class="btn primary" data-action="toast" data-msg="สร้างใบสั่งซื้อ ${low} รายการแล้ว (ตัวอย่าง)">🛒 สร้างใบสั่งซื้อทั้งหมด</button>` : ""}
+          <button class="btn" data-action="stockCount">📋 นับสต็อก</button><button class="btn" data-action="stockAdd">+ เพิ่มสินค้า</button><button class="btn" data-action="exportStock">⬇ Excel</button>
+          ${S.stockFilter === "low" ? `<button class="btn primary" data-action="po">🛒 สร้างใบสั่งซื้อทั้งหมด</button>` : ""}
         </div>
         <div class="table-wrap"><table class="table rtable">
           <thead><tr><th>รหัส</th><th>สินค้า</th><th>ประเภท</th><th>สถานะ</th><th class="r">คงเหลือ</th><th class="r">ขั้นต่ำ–สูงสุด</th><th class="r">ควรสั่ง</th><th></th></tr></thead>
           <tbody>${rows.slice(0, 300).map((s) => {
             const need = s.qty < s.min ? s.max - s.qty : 0;
-            return `<tr><td class="faint">${s.code}${S.branch === "ALL" ? `<div>${s.br}</div>` : ""}</td><td><b>${s.name}</b></td><td>${s.cat}</td><td>${pill(stockState(s))}</td><td class="r num"><b>${s.qty}</b> ${s.unit}</td><td class="r num faint">${s.min}–${s.max}</td><td class="r num">${need ? `<b>${need}</b> ${s.unit}` : "—"}</td><td class="r"><button class="btn sm ghost">แก้ไข</button></td></tr>`;
+            return `<tr><td class="faint">${s.code}${S.branch === "ALL" ? `<div>${s.br}</div>` : ""}</td><td><b>${s.name}</b></td><td>${s.cat}</td><td>${pill(stockState(s))}</td><td class="r num"><b>${s.qty}</b> ${s.unit}</td><td class="r num faint">${s.min}–${s.max}</td><td class="r num">${need ? `<b>${need}</b> ${s.unit}` : "—"}</td><td class="r"><button class="btn sm ghost" data-action="stockEdit" data-v="${esc(s.br + "|" + s.code)}">แก้ไข</button></td></tr>`;
           }).join("") || `<tr><td colspan="8"><div class="empty">🎉 ไม่มีรายการในกลุ่มนี้</div></td></tr>`}</tbody>
         </table></div>
       </div></div>`;
@@ -546,7 +588,7 @@
             </div>
             ${l.status === "pending" ? `<div class="row"><button class="btn danger-text" data-action="leave" data-v="${l.id}" data-s="rejected">ไม่อนุมัติ</button><button class="btn ok" data-action="leave" data-v="${l.id}" data-s="approved">✓ อนุมัติ</button></div>` : ""}
           </div></div>`).join("") || `<div class="card"><div class="empty"><div class="big">🎉</div>ไม่มีคำร้องค้าง</div></div>`}</div>` : `
-        <div class="card"><div class="card-h"><h3>ค่าคอมสะสมจากระบบเดิม · 27 ส.ค. – ${thd(D.today)} · ทุกสาขา</h3><div class="right">${pill(["รอ HR อนุมัติ", "warn"])}</div></div>
+        <div class="card"><div class="card-h"><h3>ค่าคอมสะสมจากระบบเดิม · 27 ส.ค. – ${thd(D.today)} · ทุกสาขา</h3><div class="right">${S.payrollOk ? pill(["อนุมัติแล้ว", "ok"]) : pill(["รอ HR อนุมัติ", "warn"])}</div></div>
         <div class="card-b"><div class="table-wrap"><table class="table rtable">
           <thead><tr><th>พนักงาน</th><th class="r">เงินเดือน</th><th class="r">ค่าคอม</th><th class="r">หักมาสาย</th><th class="r">รับสุทธิ</th></tr></thead>
           <tbody>${D.payroll.map((p) => `<tr><td>${p.name}</td><td class="r num faint">${p.base ? baht(p.base) : "ยังไม่ตั้ง"}</td><td class="r num">${baht(p.comm)}</td><td class="r num ${p.late ? "down" : "faint"}">${p.late ? "−" + baht(p.late) : "—"}</td><td class="r num"><b>${baht(p.net)}</b></td></tr>`).join("")}
@@ -554,7 +596,7 @@
         </table></div>
         <div class="callout warn mt">⚠️ ระบบเดิมยังไม่ได้ตั้งเงินเดือนฐานและยังไม่มีข้อมูลลงเวลา ตัวเลขนี้จึงเป็นค่าคอมอย่างเดียว</div>
         <div class="callout info mt">ℹ️ ตรวจยอดแล้วกดอนุมัติ ระบบจะล็อกงวดนี้และส่งสลิปให้พนักงานทาง LINE</div>
-        <div class="row end mt"><button class="btn">⬇ ส่งออก Excel</button><button class="btn primary" data-action="confirmPayroll">อนุมัติเงินเดือนงวดนี้</button></div>
+        <div class="row end mt"><button class="btn" data-action="exportPay">⬇ ส่งออก Excel</button>${S.payrollOk ? pill(["อนุมัติแล้ว · ล็อกงวด", "ok"]) : `<button class="btn primary" data-action="confirmPayroll">อนุมัติงวดนี้</button>`}</div>
         </div></div>`}`;
   };
 
@@ -575,7 +617,7 @@
     return `
       <div class="row" style="justify-content:space-between;margin-bottom:16px">
         <div class="row"><button class="btn sm" data-action="finMonth" data-v="-1">‹</button><b style="font-size:18px">${["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"][mm - 1]} ${yy + 543}</b><button class="btn sm" data-action="finMonth" data-v="1">›</button></div>
-        <button class="btn primary">+ บันทึกค่าใช้จ่าย</button>
+        <button class="btn primary" data-action="expense">+ บันทึกค่าใช้จ่าย</button>
       </div>
       <div class="grid g-3">
         <div class="card kpi"><div class="label">รายได้</div><div class="value num">฿${baht(T.rev)}</div></div>
@@ -591,70 +633,84 @@
   };
 
   // ---------- ช่าง: ลงเวลา ----------
-  PAGES.clock = () => `
+  PAGES.myqueue = () => `<div class="card"><div class="card-b">${D.appts.filter((a) => a.stylist === myName()).map((a) => `<div class="todo"><span class="num" style="width:110px;font-weight:600">${hhmm(a.start)}–${hhmm(a.end)}</span><div><div class="t">${custOr(a.cust).name}</div><div class="faint">${esc(a.svc)}${custOr(a.cust).note ? " · ⚠️ " + esc(custOr(a.cust).note) : ""}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}</div></div>`;
+
+  PAGES.clock = () => {
+    const today = new Date().toISOString().slice(0, 10), log = D.clockLog.filter((r) => r.date === today);
+    const inRec = log.find((r) => r.type === "in"), last = log[0];
+    const working = last && last.type === "in";
+    return `
     <div class="grid g-2">
       <div class="card"><div class="clock">
-        <div class="faint">พุธ 16 ธันวาคม 2569 · กะ 09:00–20:45</div>
-        <div class="time num">${S.clockedIn ? "14:19" : "08:52"}</div>
-        <div style="margin:8px 0 20px">${S.clockedIn ? pill(["เข้างานแล้ว 08:52 · ตรงเวลา", "ok"]) : pill(["ยังไม่ได้ลงเวลา", "muted"])}</div>
-        <div class="row" style="justify-content:center;margin-bottom:16px"><span class="pill ok">📍 อยู่ในร้าน (45 ม.)</span><span class="pill ok">📷 กล้องพร้อม</span></div>
-        <button class="btn ${S.clockedIn ? "" : "primary"} xl" data-action="clock">${S.clockedIn ? "📷 ถ่ายเซลฟี่ & ออกงาน" : "📷 ถ่ายเซลฟี่ & เข้างาน"}</button>
-        <div class="faint mt">กดปุ่มเดียว ระบบถ่ายรูปและเช็กพิกัดให้อัตโนมัติ</div>
+        <div class="faint">${thLong(today)} · กะ 09:00–20:45</div>
+        <div class="time num" data-live-clock>${nowClock()}</div>
+        <div style="margin:8px 0 20px">${working ? pill([`เข้างานแล้ว ${inRec.time}${inRec.time > "09:00" ? " · สาย" : " · ตรงเวลา"}`, inRec.time > "09:00" ? "warn" : "ok"]) : last ? pill([`ออกงานแล้ว ${last.time}`, "muted"]) : pill(["ยังไม่ได้ลงเวลาวันนี้", "muted"])}</div>
+        <button class="btn ${working ? "" : "primary"} xl" data-action="clock">${working ? "📷 ถ่ายเซลฟี่ & ออกงาน" : "📷 ถ่ายเซลฟี่ & เข้างาน"}</button>
+        <div class="faint mt">ระบบจริงจะถ่ายรูปและเช็กพิกัดร้านอัตโนมัติ · ต้นแบบนี้บันทึกเวลาอย่างเดียว</div>
+        ${D.clockLog.length ? `<div class="mt" style="text-align:left">${D.clockLog.slice(0, 6).map((r) => `<div class="todo"><div><div class="t">${r.type === "in" ? "เข้างาน" : "ออกงาน"} ${r.time}</div><div class="faint">${thd(r.date)}</div></div></div>`).join("")}</div>` : ""}
       </div></div>
       <div class="stack">
         <div class="card"><div class="card-h"><h3>คิวของฉันวันนี้</h3><div class="right"><a href="#/myqueue" class="faint">ดูทั้งหมด →</a></div></div><div class="card-b">
-          ${D.appts.filter((a) => a.stylist === myName()).map((a) => `<div class="todo"><span class="num" style="width:50px;font-weight:600">${hhmm(a.start)}</span><div><div class="t">${custOr(a.cust).name}</div><div class="faint">${esc(a.svc)}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}
+          ${D.appts.filter((a) => a.stylist === myName()).map((a) => `<div class="todo"><span class="num" style="width:50px;font-weight:600">${hhmm(a.start)}</span><div><div class="t">${custOr(a.cust).name}</div><div class="faint">${esc(a.svc)}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("") || `<div class="faint">ไม่มีคิว</div>`}
         </div></div>
-        <div class="card kpi"><div class="label">คอมเดือนนี้ (ถึงวันนี้)</div><div class="value num">฿38,367</div><a href="#/mycomm">ดูรายละเอียด →</a></div>
+        <div class="card kpi"><div class="label">ค่าคอมสะสม (ตัวอย่างจากช่าง${myNick()})</div><div class="value num">฿${baht((D.payroll.find((p) => p.name === myNick()) || { comm: 0 }).comm)}</div><a href="#/mycomm">ดูรายละเอียด →</a></div>
       </div>
     </div>`;
-
-  PAGES.myqueue = () => `<div class="card"><div class="card-b">${D.appts.filter((a) => a.stylist === myName()).map((a) => `<div class="todo"><span class="num" style="width:110px;font-weight:600">${hhmm(a.start)}–${hhmm(a.end)}</span><div><div class="t">${custOr(a.cust).name}</div><div class="faint">${esc(a.svc)}${custOr(a.cust).note ? " · ⚠️ " + esc(custOr(a.cust).note) : ""}</div></div><span style="margin-left:auto">${pill(APPT[a.status])}</span></div>`).join("")}</div></div>`;
-
-  PAGES.mycomm = () => `
+  };
+  // หน้า "คอมของฉัน" ใช้บิลจริงของช่างที่ยอดสูงสุดในสาขาเป็นตัวอย่าง
+  const myNick = () => { const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.stylist && (m[b.stylist] = (m[b.stylist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
+  PAGES.mycomm = () => {
+    const me = myNick(), mine = D.bills.filter((b) => b.paid && (b.stylist === me || b.assist === me));
+    const sum = (l) => l.reduce((a, b) => a + b.total, 0);
+    const today = mine.filter((b) => b.date === D.today), month = mine.filter((b) => b.date.startsWith(D.today.slice(0, 7)));
+    const pr = D.payroll.find((p) => p.name === me) || { comm: 0 };
+    return `
+    <div class="callout info" style="margin-bottom:16px">ℹ️ ตัวอย่างจากบิลจริงของช่าง${me} · ยอดคอมรวมมาจากระบบเดิม ส่วนคอมรายบิลระบบเดิมยังไม่ได้แยกให้</div>
     <div class="grid g-3">
-      <div class="card kpi"><div class="label">วันนี้</div><div class="value num">฿1,240</div><div class="faint">2 บิล</div></div>
-      <div class="card kpi"><div class="label">งวดนี้ (26 พ.ย. – วันนี้)</div><div class="value num">฿38,367</div><div class="delta up">▲ 8% จากงวดก่อน</div></div>
-      <div class="card kpi"><div class="label">คาดว่าได้รับสุทธิ</div><div class="value num">฿53,367</div><div class="faint">รวมเงินเดือน · ไม่มีหักสาย</div></div>
+      <div class="card kpi"><div class="label">ยอดบิลวันนี้</div><div class="value num">฿${baht(sum(today))}</div><div class="faint">${today.length} บิล</div></div>
+      <div class="card kpi"><div class="label">ยอดบิลเดือนนี้</div><div class="value num">฿${baht(sum(month))}</div><div class="faint">${month.length} บิล</div></div>
+      <div class="card kpi"><div class="label">ค่าคอมสะสม (27 ส.ค. – วันนี้)</div><div class="value num">฿${baht(pr.comm)}</div></div>
     </div>
-    <div class="card mt"><div class="card-h"><h3>คอมรายบิล</h3><span class="hint">ตรวจสอบย้อนหลังได้ทุกบิล</span></div><div class="card-b table-wrap"><table class="table rtable">
-      <thead><tr><th>วันที่</th><th>ลูกค้า</th><th>บริการ</th><th>บทบาท</th><th class="r">ยอดบิล</th><th class="r">คอม</th></tr></thead>
-      <tbody>
-        <tr><td>16/12 10:30</td><td>คุณอุ๋ม</td><td>ทำสี</td><td>ช่างหลัก</td><td class="r num">1,200</td><td class="r num"><b>180</b></td></tr>
-        <tr><td>16/12 09:30</td><td>คุณกุ้ง</td><td>ทำสี + ยืดดัด</td><td>ช่างหลัก</td><td class="r num">5,300</td><td class="r num"><b>1,060</b></td></tr>
-        <tr><td>15/12 13:00</td><td>คุณปุ้ย</td><td>ดัดวอลลุ่ม + แชมพู</td><td>ช่างหลัก + ขายสินค้า</td><td class="r num">2,950</td><td class="r num"><b>570</b></td></tr>
-      </tbody></table></div></div>`;
+    <div class="card mt"><div class="card-h"><h3>บิลที่ฉันทำ</h3><span class="hint">${mine.length} บิล · กดดูใบเสร็จได้</span></div><div class="card-b table-wrap"><table class="table rtable">
+      <thead><tr><th>วันที่</th><th>ลูกค้า</th><th>บริการ</th><th>บทบาท</th><th class="r">ยอดบิล</th></tr></thead>
+      <tbody>${mine.slice(0, 40).map((b) => `<tr class="click" data-action="openBill" data-v="${b.no}"><td class="num">${thd(b.date)} ${b.time.slice(11)}</td><td>${b.cust ? custOr(b.cust).name : "-"}</td><td>${esc(b.items.map((i) => i.name).join(" + "))}</td><td>${b.stylist === me ? "ช่างหลัก" : "ผู้ช่วย"}</td><td class="r num">฿${baht(b.total)}</td></tr>`).join("")}</tbody></table></div></div>`;
+  };
 
-  PAGES.leave = () => `
+  PAGES.leave = () => {
+    if (!S.lf) S.lf = { type: "ลาหยุด", from: addDays(D.today, 1), to: addDays(D.today, 1), reason: "", err: "" };
+    const me = myName(), mine = D.leaves.filter((l) => l.who === me);
+    const q = S.lf.from ? D.apptsRange(S.lf.from, S.lf.to || S.lf.from).filter((a) => a.stylist === me).length : 0;
+    return `
     <div class="grid g-2">
-      <div class="card"><div class="card-h"><h3>ส่งคำร้องใหม่</h3></div><div class="card-b">
-        <div class="field"><label>ประเภท</label><div class="seg"><button class="on">ลาหยุด</button><button>สลับวันหยุด</button><button>ไปช่วยสาขา</button><button>อบรม</button></div></div>
-        <div class="grid g-2"><div class="field"><label>ตั้งแต่</label><input class="input" type="date" value="2026-12-22"></div><div class="field"><label>ถึง</label><input class="input" type="date" value="2026-12-22"></div></div>
-        <div class="field"><label>เหตุผล</label><input class="input" placeholder="เช่น ไปธุระที่บ้าน"></div>
-        <div class="callout info">วันที่ 22 ธ.ค. คุณมีคิวลูกค้า 2 คิว ระบบจะแจ้งแอดมินให้ย้ายคิวเมื่ออนุมัติ</div>
-        <button class="btn primary block mt" data-action="toast" data-msg="ส่งคำร้องให้หัวหน้าแล้ว (ตัวอย่าง)">ส่งคำร้อง</button>
+      <div class="card"><div class="card-h"><h3>ส่งคำร้องใหม่</h3><span class="hint">${me}</span></div><div class="card-b">
+        ${errBox("lf")}
+        <div class="field"><label>ประเภท</label><div class="seg">${["ลาหยุด", "สลับวันหยุด", "ไปช่วยสาขา", "เข้าอบรม"].map((t) => `<button class="${S.lf.type === t ? "on" : ""}" data-action="lfType" data-v="${t}">${t}</button>`).join("")}</div></div>
+        <div class="grid g-2"><div class="field"><label>ตั้งแต่</label>${inp("lf", "from", 'type="date"')}</div><div class="field"><label>ถึง</label>${inp("lf", "to", 'type="date"')}</div></div>
+        <div class="field"><label>เหตุผล</label>${inp("lf", "reason", `placeholder="${S.lf.type === "สลับวันหยุด" ? "เช่น มาทำงานแทนวันที่ 28/12" : S.lf.type === "ไปช่วยสาขา" ? "เช่น ช่วยสาขา CTR" : "เช่น ไปธุระที่บ้าน"}"`)}</div>
+        ${q ? `<div class="callout warn">ช่วงนี้คุณมีคิวลูกค้า ${q} คิว เมื่ออนุมัติ แอดมินต้องย้ายคิวให้</div>` : `<div class="callout info">ช่วงนี้คุณยังไม่มีคิวลูกค้า</div>`}
+        <button class="btn primary block mt" data-action="leaveSend">ส่งคำร้อง</button>
       </div></div>
-      <div class="card"><div class="card-h"><h3>คำร้องของฉัน</h3><span class="hint">โควตาลาเหลือ 4 วัน</span></div><div class="card-b">
-        <div class="todo"><div><div class="t">สลับวันหยุด · 09/12</div><div class="faint">มาทำงานแทนวันที่ 10/12</div></div><span style="margin-left:auto">${pill(LEAVE.approved)}</span></div>
-        <div class="todo"><div><div class="t">ลาหยุด · 28/11</div><div class="faint">ลาป่วย</div></div><span style="margin-left:auto">${pill(LEAVE.approved)}</span></div>
+      <div class="card"><div class="card-h"><h3>คำร้องของฉัน</h3><span class="hint">${mine.length} รายการ</span></div><div class="card-b">
+        ${mine.map((l) => `<div class="todo"><div><div class="t">${l.type} · ${l.from}${l.to !== l.from ? " – " + l.to : ""}</div><div class="faint">${esc(l.reason)}</div></div><span style="margin-left:auto">${pill(LEAVE[l.status])}</span></div>`).join("") || `<div class="faint">ยังไม่มีคำร้อง</div>`}
       </div></div>
     </div>`;
+  };
 
   // ---------- drawers / modals ----------
   function apptDrawer(id) {
     return () => {
-      const a = D.appts.find((x) => x.id === id), c = custOr(a.cust);
-      const primary = { booked: ["เช็กอิน ลูกค้ามาแล้ว", "checkin"], in: ["ทำเสร็จ ไปปิดบิล", "toPos"], done: ["ไปปิดบิล", "toPos"], noshow: ["นัดใหม่", "close"] }[a.status];
+      const a = D.apptById(id), c = custOr(a.cust);
+      const primary = { booked: ["เช็กอิน ลูกค้ามาแล้ว", "checkin"], in: ["ทำเสร็จ ไปปิดบิล", "toPos"], done: ["ไปปิดบิล", "toPos"], noshow: ["นัดใหม่", "rebook"], paid: ["ดูประวัติลูกค้า", "custGoAppt"] }[a.status] || ["ปิด", "close"];
       return `<div class="overlay" data-action="close"><div class="drawer" data-stop>
         <div class="drawer-h"><h3>${c.name}</h3>${pill(APPT[a.status])}<button class="btn ghost" style="margin-left:auto" data-action="close">✕</button></div>
         <div class="drawer-b">
-          <dl class="dl"><dt>เวลา</dt><dd>${hhmm(a.start)}–${hhmm(a.end)}</dd><dt>บริการ</dt><dd>${a.svc}</dd><dt>ช่าง</dt><dd>${sty(a.stylist).nick}</dd><dt>ช่องทาง</dt><dd>${a.channel}</dd><dt>โทร</dt><dd>${c.phone}</dd><dt>แต้ม</dt><dd>${c.points}</dd></dl>
+          <dl class="dl"><dt>เวลา</dt><dd>${hhmm(a.start)}–${hhmm(a.end)}</dd><dt>บริการ</dt><dd>${a.svc}</dd><dt>วันที่</dt><dd>${thLong(a.date)}</dd><dt>ช่าง</dt><dd>${sty(a.stylist).nick}</dd><dt>ช่องทาง</dt><dd>${a.channel}</dd><dt>โทร</dt><dd>${c.phone}</dd><dt>แต้ม</dt><dd>${c.points}</dd></dl>
           ${c.note ? `<div class="callout warn mt">📌 ${esc(c.note)}</div>` : ""}
         </div>
         <div class="drawer-f"><button class="btn primary xl" style="flex:1" data-action="${primary[1]}" data-v="${a.id}">${primary[0]}</button>
           <details style="position:relative"><summary class="btn" style="list-style:none;min-height:60px">⋯</summary>
             <div class="card" style="position:absolute;bottom:64px;right:0;min-width:180px;padding:6px">
-              <button class="nav-item">✏️ แก้ไขคิว</button><button class="nav-item">🔁 เลื่อนนัด</button><button class="nav-item" data-action="noshow" data-v="${a.id}">🚫 ลูกค้าไม่มา</button><button class="nav-item" style="color:var(--bad)">ยกเลิกคิว</button>
+              <button class="nav-item" data-action="editAppt" data-v="${a.id}">✏️ แก้ไขคิว</button><button class="nav-item" data-action="moveAppt" data-v="${a.id}">🔁 เลื่อนนัด</button>${a.status === "booked" ? `<button class="nav-item" data-action="noshow" data-v="${a.id}">🚫 ลูกค้าไม่มา</button>` : ""}<button class="nav-item" style="color:var(--bad)" data-action="cancelAppt" data-v="${a.id}">ยกเลิกคิว</button>
             </div></details></div>
       </div></div>`;
     };
@@ -691,9 +747,105 @@
     </div></div>`;
   };
 
+  // =============== ฟอร์ม / หน้าต่างย่อย (ทุกปุ่มใช้งานได้ ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้) ===============
+  const inp = (o, k, attrs = "") => `<input class="input" value="${esc(S[o][k] ?? "")}" data-f="${o}.${k}" ${attrs}>`;
+  const pick = (o, k, list) => `<div class="chips">${list.map(([v, t]) => `<button type="button" class="chip ${String(S[o][k]) === String(v) ? "on" : ""}" data-action="fPick" data-o="${o}" data-k="${k}" data-v="${v}">${t}</button>`).join("")}</div>`;
+  const sel = (o, k, list) => `<select class="select" data-f="${o}.${k}">${list.map(([v, t]) => `<option value="${esc(v)}" ${String(S[o][k]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  const modal = (title, body, foot, sub = "") => `<div class="modal-wrap" data-action="closeModal"><div class="modal wide" data-stop>
+      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h3 style="margin:0">${title}</h3>${sub ? `<div class="faint">${sub}</div>` : ""}</div><button class="btn ghost" data-action="closeModal" aria-label="ปิด">✕</button></div>
+      ${body}<div class="row end mt">${foot}</div></div></div>`;
+  const errBox = (o) => (S[o].err ? `<div class="callout bad mt">⚠️ ${S[o].err}</div>` : "");
+  const TIMES = Array.from({ length: 24 }, (_, i) => 9 + i * 0.5);
+  function downloadCSV(name, rows) {
+    const csv = "﻿" + rows.map((r) => r.map((x) => `"${String(x ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    toast(`⬇ ดาวน์โหลด ${name} แล้ว (เปิดด้วย Excel ได้)`);
+  }
+  const nowClock = () => { const t = new Date(); return `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`; };
+
+  // ----- นัดคิว (ใหม่ / แก้ไข / เลื่อน) -----
+  const apptModal = () => {
+    const f = S.af, c = f.custId ? cust(f.custId) : null;
+    const stylists = [...new Set([...D.stylists.filter((s) => s.role === "ช่าง" && !s.billsOnly).map((s) => s.id), ...D.stylists.filter((s) => s.role === "ช่าง").map((s) => s.id), "ยังไม่ระบุช่าง"])];
+    return modal(f.id ? (f.mode === "move" ? "เลื่อนนัด" : "แก้ไขคิว") : "นัดคิวใหม่", `
+      ${errBox("af")}
+      <div class="nc-sec">ลูกค้า</div>
+      ${c ? `<div class="cust-box"><div class="avatar">${c.name.replace("คุณ", "").slice(0, 1)}</div><div style="flex:1"><b>${c.name}</b> <span class="faint">${c.phone}</span>${c.note ? `<div class="faint">⚠️ ${esc(c.note)}</div>` : ""}</div>${f.id ? "" : `<button class="btn sm ghost" data-action="afClearCust">เปลี่ยน</button>`}</div>`
+        : `<div class="row"><input class="input" style="flex:1" placeholder="4 ตัวท้ายเบอร์ หรือ ชื่อลูกค้า" value="${esc(f.q || "")}" data-f="af.q"><button class="btn" data-action="afFind">ค้นหา</button></div><div class="faint" style="margin-top:6px">เว้นว่างได้ = ลูกค้า Walk-in · ลูกค้าใหม่ลงทะเบียนตอนมาถึงร้าน</div>`}
+      <div class="grid g-2 mt">
+        <div class="field"><label>วันที่</label>${inp("af", "date", 'type="date"')}</div>
+        <div class="field"><label>เวลาเริ่ม</label>${sel("af", "start", TIMES.map((h) => [h, hhmm(h)]))}</div>
+        <div class="field"><label>ใช้เวลา</label>${sel("af", "dur", [[1, "1 ชม."], [1.5, "1.5 ชม."], [2, "2 ชม."], [2.5, "2.5 ชม."], [3, "3 ชม."], [4, "4 ชม."], [5, "5 ชม."]])}</div>
+        <div class="field"><label>ช่าง</label>${sel("af", "stylist", stylists.map((n) => [n, n]))}</div>
+      </div>
+      <div class="field"><label>บริการที่ลูกค้าต้องการ</label>${inp("af", "svc", 'placeholder="เช่น ยืดโคน + ทำสี"')}</div>
+      ${f.mode === "move" ? "" : `<div class="nc-sec">ช่องทางที่จอง</div>${pick("af", "channel", [["Facebook", "Facebook"], ["LINE", "LINE"], ["โทร", "โทร"], ["TikTok", "TikTok"], ["Walk-in", "Walk-in"]])}`}`,
+      `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="afSave">${f.id ? "บันทึก" : "จองคิว"}</button>`, `สาขา${brName(D.oneBranch())}`);
+  };
+  const openApptForm = (patch = {}) => { S.af = { date: S.bookDate || D.today, start: 10, dur: 2, stylist: (D.stylists.find((s) => s.role === "ช่าง" && !s.billsOnly && s.id !== "ยังไม่ระบุช่าง") || {}).id || "ยังไม่ระบุช่าง", svc: "", channel: "LINE", custId: null, q: "", err: "", ...patch }; S.modal = apptModal; S.drawer = null; render(); };
+
+  // ----- แก้ไขลูกค้า -----
+  const custEditModal = () => modal("แก้ไขข้อมูลลูกค้า", `${errBox("ce")}
+      <div class="field mt"><label>ชื่อลูกค้า</label>${inp("ce", "name")}</div>
+      <div class="field"><label>เบอร์โทร</label><input class="input" value="${esc(S.ce.phone)}" disabled><div class="faint">ในต้นแบบนี้เบอร์ถูกปิดบางส่วนเพื่อความเป็นส่วนตัว จึงแก้ไม่ได้</div></div>
+      <div class="field"><label>หมายเหตุ / ข้อควรระวัง (แสดงให้ช่างเห็นทุกครั้ง)</label>${inp("ce", "note", 'placeholder="เช่น แพ้แอมโมเนีย / ชอบช่างเปิ้ล"')}</div>
+      <label class="check"><input type="checkbox" data-f="ce.pdpa" ${S.ce.pdpa ? "checked" : ""}><span><b>ลูกค้ายินยอมให้ร้านเก็บข้อมูล (PDPA)</b><br><span class="faint">ให้ลูกค้าติ๊กเอง</span></span></label>`,
+    `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="ceSave">บันทึก</button>`, S.ce.id);
+
+  // ----- สต็อก -----
+  const stockKey = (x) => x.br + "|" + x.code;
+  const stockEditModal = () => modal("แก้ไขสินค้า", `${errBox("se")}
+      <div class="grid g-3 mt"><div class="field"><label>คงเหลือ</label>${inp("se", "qty", 'type="number" min="0" inputmode="numeric"')}</div><div class="field"><label>ขั้นต่ำ</label>${inp("se", "min", 'type="number" min="0"')}</div><div class="field"><label>สูงสุด</label>${inp("se", "max", 'type="number" min="0"')}</div></div>
+      <div class="faint">ต่ำกว่าขั้นต่ำ = ขึ้นในรายการต้องสั่ง · ระบบแนะนำให้สั่งจนถึงจำนวนสูงสุด</div>`,
+    `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="seSave">บันทึก</button>`, `${S.se.code} · ${esc(S.se.name)} · ${S.se.br}`);
+  const stockCountModal = () => modal("นับสต็อก", `
+      <div class="faint mt" style="margin-bottom:8px">กรอกจำนวนที่นับได้จริง ช่องที่ไม่แก้จะคงค่าเดิม · แสดง ${S.sc.rows.length} รายการตามตัวกรองที่เลือก</div>
+      <div class="table-wrap" style="max-height:52vh;overflow:auto"><table class="table"><thead><tr><th>สินค้า</th><th class="r">ในระบบ</th><th class="r" style="width:110px">นับได้</th></tr></thead><tbody>
+      ${S.sc.rows.map((k2, i) => { const x = D.stock.find((y) => stockKey(y) === k2); return `<tr><td><b>${esc(x.name)}</b><div class="faint">${x.code} · ${x.br}</div></td><td class="r num">${x.qty}</td><td class="r"><input class="input" style="width:90px;text-align:right" type="number" min="0" inputmode="numeric" value="${esc(S.sc.v[i] ?? "")}" placeholder="${x.qty}" data-f="sc.v.${i}"></td></tr>`; }).join("")}
+      </tbody></table></div>`,
+    `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="scSave">บันทึกผลนับ</button>`, branchLabel());
+  const stockAddModal = () => modal("เพิ่มสินค้าใหม่", `${errBox("sa")}
+      <div class="grid g-2 mt"><div class="field"><label>รหัสสินค้า *</label>${inp("sa", "code", 'placeholder="เช่น SH-02"')}</div><div class="field"><label>สาขา</label>${sel("sa", "br", D.branches.filter((b) => b.code !== "ALL").map((b) => [b.code, `${b.name} (${b.code})`]))}</div></div>
+      <div class="field"><label>ชื่อสินค้า *</label>${inp("sa", "name", 'placeholder="เช่น แชมพู Keratin 350ml"')}</div>
+      <div class="nc-sec">ประเภท</div>${pick("sa", "cat", [["ขายหน้าร้าน", "ขายหน้าร้าน"], ["ใช้ในร้าน", "ใช้ในร้าน"], ["อุปกรณ์", "อุปกรณ์"]])}
+      <div class="grid g-3 mt"><div class="field"><label>คงเหลือ</label>${inp("sa", "qty", 'type="number" min="0"')}</div><div class="field"><label>ขั้นต่ำ</label>${inp("sa", "min", 'type="number" min="0"')}</div><div class="field"><label>สูงสุด</label>${inp("sa", "max", 'type="number" min="0"')}</div></div>`,
+    `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="saSave">เพิ่มสินค้า</button>`);
+  const poRows = () => D.stock.filter((x) => x.qty < x.min).map((x) => ({ x, need: Math.max(0, (x.max || x.min) - x.qty) })).filter((r) => r.need > 0);
+  const poModal = () => { const rows = poRows(); return modal("ใบสั่งซื้อ", `
+      <div class="faint mt" style="margin-bottom:8px">${rows.length} รายการ · สั่งให้ถึงจำนวนสูงสุด · ${branchLabel()}</div>
+      <div class="table-wrap" style="max-height:52vh;overflow:auto"><table class="table"><thead><tr><th>สินค้า</th><th>สาขา</th><th class="r">คงเหลือ</th><th class="r">สั่ง</th></tr></thead><tbody>
+      ${rows.map(({ x, need }) => `<tr><td><b>${esc(x.name)}</b><div class="faint">${x.code}</div></td><td>${x.br}</td><td class="r num">${x.qty}</td><td class="r num"><b>${need}</b></td></tr>`).join("") || `<tr><td colspan="4"><div class="empty">ไม่มีรายการต้องสั่ง</div></td></tr>`}
+      </tbody></table></div>`,
+    `<button class="btn" data-action="closeModal">ปิด</button><button class="btn" data-action="poCSV">⬇ ดาวน์โหลด Excel</button><button class="btn primary xl" data-action="poReceive">✓ ของมาครบแล้ว รับเข้าสต็อก</button>`, "ส่งไฟล์ให้ซัพพลายเออร์ได้ทันที"); };
+
+  // ----- ค่าใช้จ่าย -----
+  const EXCAT = [["RENT", "ค่าเช่า"], ["SALARY", "เงินเดือน"], ["PRODUCT", "สินค้า / วัสดุ"], ["UTILITY", "ค่าน้ำ-ไฟ"], ["OTHER", "อื่น ๆ"]];
+  const expenseModal = () => modal("บันทึกค่าใช้จ่าย", `${errBox("ex")}
+      <div class="grid g-2 mt"><div class="field"><label>สาขา</label>${sel("ex", "br", D.branches.filter((b) => b.code !== "ALL").map((b) => [b.code, `${b.name} (${b.code})`]))}</div><div class="field"><label>เดือน</label>${inp("ex", "period", 'type="month"')}</div></div>
+      <div class="nc-sec">หมวด</div>${pick("ex", "cat", EXCAT)}
+      <div class="grid g-2 mt"><div class="field"><label>จำนวนเงิน (บาท) *</label>${inp("ex", "amt", 'type="number" min="0" inputmode="decimal" placeholder="0"')}</div><div class="field"><label>รายละเอียด</label>${inp("ex", "desc", 'placeholder="เช่น ค่าเช่าเดือน ธ.ค."')}</div></div>`,
+    `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="exSave">บันทึก</button>`);
+
+  // ----- ส่งข้อความเตือนลูกค้า -----
+  const remindModal = () => {
+    const list = D.apptsOn(S.bookDate || D.today).filter((a) => ["booked", "noshow"].includes(a.status));
+    const msg = (a) => `สวัสดีค่ะ ${custOr(a.cust).name} Mind Hair สาขา${brName(a.br)} ขอยืนยันนัด${a.status === "noshow" ? "ที่พลาดไป" : ""} ${thd(a.date)} เวลา ${hhmm(a.start)} น. (${a.svc}) สะดวกตอบกลับเพื่อยืนยันหรือเลื่อนนัดได้เลยค่ะ`;
+    return modal("ส่งข้อความเตือนลูกค้า", `
+      <div class="callout info mt">ℹ️ ระบบจริงจะส่งผ่าน LINE OA อัตโนมัติ ในต้นแบบนี้กด "คัดลอก" แล้ววางในแชทได้เลย</div>
+      <div class="stack mt" style="max-height:50vh;overflow:auto">${list.map((a) => `<div class="card"><div class="card-b"><div class="row" style="justify-content:space-between"><b>${custOr(a.cust).name}</b>${pill(APPT[a.status])}</div><div class="faint" style="margin:6px 0">${esc(msg(a))}</div><button class="btn sm" data-action="copyMsg" data-v="${esc(msg(a))}">📋 คัดลอก</button></div></div>`).join("") || `<div class="empty">ไม่มีลูกค้าที่ต้องเตือน</div>`}</div>`,
+      `<button class="btn" data-action="closeModal">ปิด</button>`, `${list.length} คน`);
+  };
+
+  // ----- ตั้งค่า -----
+  const settingsModal = () => { const st = window.MH_STORE || {}; const n = ["newCust", "newBills", "newAppts", "newLeaves", "expenses", "newStock"].reduce((a, k2) => a + (st[k2]?.length || 0), 0) + Object.keys(st.apptEdit || {}).length + Object.keys(st.stockEdit || {}).length + Object.keys(st.leaveEdit || {}).length + Object.keys(st.custEdit || {}).length + Object.keys(st.billPaid || {}).length;
+    return modal("ตั้งค่า", `
+      <dl class="dl mt"><dt>ข้อมูลตั้งต้น</dt><dd>ระบบเดิม ณ ${thd(D.generatedAt)} ${D.generatedAt.slice(11)} น.</dd><dt>สิ่งที่ทดลองทำ</dt><dd>${n} รายการ (เก็บในเบราว์เซอร์เครื่องนี้)</dd><dt>ผู้ใช้</dt><dd>${ROLES[S.role].who} · ${ROLES[S.role].name}</dd></dl>
+      <div class="callout warn mt">ล้างข้อมูลทดลอง = ลบบิล คิว ลูกค้า สต็อก ค่าใช้จ่าย ที่กรอกไว้ในต้นแบบนี้ แล้วกลับไปเป็นข้อมูลตั้งต้น (ไม่กระทบระบบจริง)</div>`,
+      `<button class="btn" data-action="closeModal">ปิด</button><button class="btn danger-text" data-action="resetAsk">🗑 ล้างข้อมูลทดลอง</button>`); };
+
   const couponModal = () => `<div class="modal-wrap" data-action="closeModal"><div class="modal" data-stop>
       <h3>ใช้คูปอง / แลกแต้ม</h3><p class="faint">ลูกค้ามี ${cust(S.posCust).points} แต้ม</p>
-      ${[["คูปอง 50 บาท", 50, 10], ["คูปอง 200 บาท", 200, 30], ["NEWMEMBER20 ลด 20%", 240, 0]].map(([n, v, p]) => `<button class="check" style="width:100%;margin-bottom:8px;background:none;text-align:left" data-action="useCoupon" data-n="${n}" data-v="${v}"><span style="flex:1"><b>${n}</b><br><span class="faint">${p ? `ใช้ ${p} แต้ม` : "โค้ดโปรโมชัน"}</span></span><b class="up">−฿${v}</b></button>`).join("")}
+      ${[["คูปอง 50 บาท", 50, 10], ["คูปอง 200 บาท", 200, 30], ["NEWMEMBER20 ลด 20%", Math.round(S.cart.reduce((a, b) => a + b.price * b.qty, 0) * 0.2), 0]].map(([n, v, p]) => `<button class="check" style="width:100%;margin-bottom:8px;background:none;text-align:left" data-action="useCoupon" data-n="${n}" data-v="${v}" data-p="${p}" ${p > (cust(S.posCust).points || 0) ? "disabled" : ""}><span style="flex:1"><b>${n}</b><br><span class="faint">${p ? `ใช้ ${p} แต้ม` : "โค้ดโปรโมชัน"}</span></span><b class="up">−฿${v}</b></button>`).join("")}
       <div class="row end"><button class="btn" data-action="closeModal">ปิด</button></div></div></div>`;
 
   // ---------- toast ----------
@@ -706,9 +858,87 @@
 
   // ---------- events ----------
   const A = {
+    // ----- ฟอร์มทั่วไป -----
+    fPick: (d) => { S[d.o][d.k] = String(S[d.o][d.k]) === d.v ? "" : d.v; render(); },
+    // ----- นัดคิว -----
+    newAppt: (d) => openApptForm(d && d.c ? { custId: d.c } : {}),
+    slot: (d, e, t) => {
+      if (e.target.closest(".appt")) return;
+      const r = t.getBoundingClientRect(); const h = 9 + Math.floor(((e.clientX - r.left) / r.width) * 12 * 2) / 2;
+      openApptForm({ stylist: d.s, start: Math.min(20.5, Math.max(9, h)) });
+    },
+    afFind: () => {
+      const q = (S.af.q || "").trim(), qd = q.replace(/\D/g, "");
+      const c = qd.length >= 4 ? D.customers.find((x) => x.phone.replace(/[^\dx]/g, "").endsWith(qd.slice(-4))) : q ? D.customers.find((x) => x.name.includes(q)) : null;
+      if (c) { S.af.custId = c.id; S.af.err = ""; } else S.af.err = "ไม่พบลูกค้า · ลองใช้ 4 ตัวท้ายเบอร์ หรือเว้นว่างเป็น Walk-in";
+      render();
+    },
+    afClearCust: () => { S.af.custId = null; render(); },
+    afSave: () => {
+      const f = S.af, start = +f.start, end = Math.min(21, start + +f.dur);
+      if (!f.date) { f.err = "เลือกวันที่"; return render(); }
+      const clash = D.apptsOn(f.date).find((a) => a.id !== f.id && a.stylist === f.stylist && f.stylist !== "ยังไม่ระบุช่าง" && a.start < end && start < a.end);
+      if (clash && !f.force) { f.err = `ช่าง${f.stylist}มีคิว ${custOr(clash.cust).name} ${hhmm(clash.start)}–${hhmm(clash.end)} ชนกัน · กดบันทึกอีกครั้งถ้าต้องการจองซ้อน`; f.force = true; return render(); }
+      const patch = { date: f.date, start, end, stylist: f.stylist, svc: f.svc.trim() || "ไม่ได้ระบุบริการ", cust: f.custId || null };
+      if (f.id) { D.editAppt(D.apptById(f.id), f.mode === "move" ? { ...patch, status: "booked" } : patch); toast(f.mode === "move" ? `เลื่อนนัดเป็น ${thd(f.date)} ${hhmm(start)} แล้ว` : "บันทึกการแก้ไขคิวแล้ว"); }
+      else { D.addAppt({ id: "n" + Date.now().toString(36), br: D.oneBranch(), ...patch, assist: null, status: "booked", channel: f.channel || "-" }); toast(`✓ จองคิว ${thd(f.date)} ${hhmm(start)} · ช่าง${f.stylist} แล้ว`); }
+      S.modal = null; S.bookDate = f.date; render();
+    },
+    editAppt: (d) => { const a = D.apptById(d.v); openApptForm({ id: a.id, date: a.date, start: a.start, dur: Math.max(0.5, Math.round((a.end - a.start) * 2) / 2), stylist: a.stylist, svc: a.svc === "ไม่ได้ระบุบริการ" ? "" : a.svc, custId: a.cust, channel: a.channel }); },
+    moveAppt: (d) => { A.editAppt(d); S.af.mode = "move"; render(); },
+    rebook: (d) => { const a = D.apptById(d.v); openApptForm({ custId: a.cust, svc: a.svc, stylist: a.stylist, date: addDays(D.today, 1) }); },
+    cancelAppt: (d) => { S.cancelId = d.v; S.drawer = null; S.modal = confirmModal("ยกเลิกคิวนี้?", `${custOr(D.apptById(d.v).cust).name} · ${hhmm(D.apptById(d.v).start)} · คิวจะหายจากตารางช่าง`, "ยืนยันยกเลิก", "cancelOk"); render(); },
+    cancelOk: () => { D.editAppt(D.apptById(S.cancelId), { status: "cancelled" }); S.modal = null; toast("ยกเลิกคิวแล้ว"); render(); },
+    bookNav: (d) => { const v = S.bookView || "day", cur = S.bookDate || D.today; if (v === "month") { const t = new Date(cur.slice(0, 8) + "01T00:00:00"); t.setMonth(t.getMonth() + +d.v); S.bookDate = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`; } else S.bookDate = addDays(cur, (v === "week" ? 7 : 1) * +d.v); render(); },
+    bookView: (d) => { S.bookView = d.v; render(); },
+    bookGo: (d) => { S.bookDate = d.v; S.bookView = "day"; render(); },
+    bookToday: () => { S.bookDate = D.today; render(); },
+    remind: () => { S.modal = remindModal; render(); },
+    copyMsg: (d) => { navigator.clipboard?.writeText(d.v).then(() => toast("คัดลอกข้อความแล้ว วางในแชท LINE ได้เลย"), () => toast("คัดลอกไม่ได้ ลองกดค้างที่ข้อความแล้วคัดลอกเอง")); },
+    // ----- ลูกค้า -----
+    custEdit: (d) => { const c = cust(d.v); S.ce = { id: c.id, name: c.name, phone: c.phone, note: c.note || "", pdpa: !!c.pdpa, err: "" }; S.modal = custEditModal; render(); },
+    ceSave: () => { if (!S.ce.name.trim()) { S.ce.err = "กรุณากรอกชื่อ"; return render(); } D.editCust(cust(S.ce.id), { name: S.ce.name.trim(), note: S.ce.note.trim(), pdpa: S.ce.pdpa }); S.modal = null; toast("บันทึกข้อมูลลูกค้าแล้ว"); render(); },
+    custTab: (d) => { S.custTab = d.v; render(); },
+    custBill: (d) => { S.posCust = d.v; S.posAppt = null; S.cart = []; S.pay = null; S.coupon = null; S.posView = "new"; location.hash = "#/pos"; render(); },
+    redeem: (d) => { const c = cust(d.c); if (c.points < +d.p) return toast("แต้มไม่พอ"); D.editCust(c, { points: c.points - +d.p }); toast(`แลก ${d.n} แล้ว · เหลือ ${c.points} แต้ม · ใช้ได้ตอนเปิดบิล`); render(); },
+    // ----- สต็อก -----
+    stockEdit: (d) => { const x = D.stock.find((y) => stockKey(y) === d.v); S.se = { key: d.v, code: x.code, name: x.name, br: x.br, qty: x.qty, min: x.min, max: x.max, err: "" }; S.modal = stockEditModal; render(); },
+    seSave: () => { const f = S.se, n = (v) => Math.max(0, parseInt(v) || 0); if (n(f.max) && n(f.max) < n(f.min)) { f.err = "สูงสุดต้องไม่น้อยกว่าขั้นต่ำ"; return render(); } D.editStock(D.stock.find((y) => stockKey(y) === f.key), { qty: n(f.qty), min: n(f.min), max: n(f.max) }); S.modal = null; toast("บันทึกสต็อกแล้ว"); render(); },
+    stockCount: () => { S.sc = { rows: stockRows().slice(0, 60).map(stockKey), v: {} }; S.modal = stockCountModal; render(); },
+    scSave: () => { let n = 0; S.sc.rows.forEach((k2, i) => { const v = S.sc.v[i]; if (v !== undefined && v !== "") { D.editStock(D.stock.find((y) => stockKey(y) === k2), { qty: Math.max(0, parseInt(v) || 0) }); n++; } }); S.modal = null; toast(`บันทึกผลนับ ${n} รายการแล้ว`); render(); },
+    stockAdd: () => { S.sa = { code: "", name: "", br: D.oneBranch(), cat: "ขายหน้าร้าน", qty: 0, min: 0, max: 0, err: "" }; S.modal = stockAddModal; render(); },
+    saSave: () => { const f = S.sa; if (!f.code.trim() || !f.name.trim()) { f.err = "กรอกรหัสและชื่อสินค้า"; return render(); } if (D.stock.some((x) => x.br === f.br && x.code === f.code.trim())) { f.err = "รหัสนี้มีในสาขานี้แล้ว"; return render(); } D.addStock({ br: f.br, code: f.code.trim(), name: f.name.trim(), cat: f.cat || "ขายหน้าร้าน", qty: +f.qty || 0, min: +f.min || 0, max: +f.max || 0, unit: "", used7: 0 }); S.modal = null; S.stockFilter = "all"; S.stockQ = f.code.trim(); toast("เพิ่มสินค้าแล้ว"); render(); },
+    po: () => { S.modal = poModal; render(); },
+    poCSV: () => downloadCSV(`ใบสั่งซื้อ-${S.branch}-${D.today}.csv`, [["รหัส", "สินค้า", "สาขา", "คงเหลือ", "ขั้นต่ำ", "สูงสุด", "จำนวนสั่ง"], ...poRows().map(({ x, need }) => [x.code, x.name, x.br, x.qty, x.min, x.max, need])]),
+    poReceive: () => { const r = poRows(); r.forEach(({ x, need }) => D.editStock(x, { qty: x.qty + need })); S.modal = null; toast(`รับเข้าสต็อก ${r.length} รายการแล้ว`); render(); },
+    // ----- การเงิน -----
+    expense: () => { S.ex = { br: D.oneBranch(), period: S.finMonth || D.today.slice(0, 7), cat: "RENT", amt: "", desc: "", err: "" }; S.modal = expenseModal; render(); },
+    exSave: () => { const f = S.ex, amt = parseFloat(f.amt); if (!(amt > 0)) { f.err = "ใส่จำนวนเงินมากกว่า 0"; return render(); } D.addExpense({ br: f.br, cat: f.cat || "OTHER", desc: f.desc.trim() || (EXCAT.find((c) => c[0] === f.cat) || [, "อื่น ๆ"])[1], amt, period: f.period }); S.modal = null; S.finMonth = f.period; toast(`บันทึกค่าใช้จ่าย ฿${baht(amt)} แล้ว`); render(); },
+    exportDash: () => { const rows = D.billsIn().filter((b) => b.paid); downloadCSV(`ยอดขาย-${S.branch}-${D.today}.csv`, [["เลขที่บิล", "วันที่", "เวลา", "สาขา", "ลูกค้า", "ช่าง", "ผู้ช่วย", "รายการ", "ส่วนลด", "ยอดชำระ", "วิธีชำระ"], ...rows.map((b) => [b.no, b.date, b.time.slice(11), b.br, b.cust ? custOr(b.cust).name : "", b.stylist || "", b.assist || "", b.items.map((i) => i.name).join(" + "), b.disc, b.total, b.pay.map((p) => PAYM[p.method] || p.method).join(" + ")])]); },
+    exportPay: () => downloadCSV(`ค่าคอม-${D.today}.csv`, [["พนักงาน", "เงินเดือน", "ค่าคอม", "หักสาย", "สุทธิ"], ...D.payroll.map((p) => [p.name, p.base, p.comm, p.late, p.net])]),
+    exportStock: () => downloadCSV(`สต็อก-${S.branch}-${D.today}.csv`, [["รหัส", "สินค้า", "สาขา", "ประเภท", "คงเหลือ", "ขั้นต่ำ", "สูงสุด"], ...stockRows().map((x) => [x.code, x.name, x.br, x.cat, x.qty, x.min, x.max])]),
+    print: () => window.print(),
+    printBill: () => { document.body.classList.add("print-drawer"); window.print(); setTimeout(() => document.body.classList.remove("print-drawer"), 500); },
+    payUnpaid: (d) => { const b = D.bills.find((x) => x.no === d.v); D.payBill(b, d.m); toast(`ปิดบิล ${b.no} ด้วย${PAYM[d.m]} แล้ว`); S.drawer = billDrawer(b.no); render(); },
+    // ----- ระบบ -----
+    settings: () => { S.modal = settingsModal; render(); },
+    resetAsk: () => { S.modal = confirmModal("ล้างข้อมูลทดลองทั้งหมด?", "บิล คิว ลูกค้า สต็อก และค่าใช้จ่ายที่กรอกในต้นแบบนี้จะหายทั้งหมด กลับเป็นข้อมูลตั้งต้นจากระบบเดิม", "ล้างข้อมูล", "resetOk"); render(); },
+    resetOk: () => window.MH_RESET(),
+    logout: () => { S.modal = confirmModal("ออกจากระบบ?", "ต้องเลือกตำแหน่งเข้าสู่ระบบใหม่", "ออกจากระบบ", "logoutOk"); render(); },
+    logoutOk: () => { S.modal = null; S.loggedOut = true; render(); },
+    login: (d) => { S.loggedOut = false; S.role = d.v; S.branch = ROLES[d.v].branch; location.hash = "#/" + HOME[d.v]; render(); },
+    // ----- พนักงาน -----
+    lfType: (d) => { S.lf.type = d.v; render(); },
+    leaveSend: () => {
+      const f = S.lf; if (!f.from || !f.to || f.to < f.from) { f.err = "ตรวจวันที่ให้ถูกต้อง"; return render(); }
+      if (!f.reason.trim()) { f.err = "กรอกเหตุผลสั้น ๆ"; return render(); }
+      const th = (iso) => thd(iso);
+      D.addLeave({ id: "nl" + Date.now().toString(36), who: myName() || "ฉัน", branch: D.oneBranch(), type: f.type, from: th(f.from), to: th(f.to), reason: f.reason.trim(), status: "pending" });
+      S.lf = { type: f.type, from: "", to: "", reason: "", err: "" }; toast("ส่งคำร้องให้หัวหน้าแล้ว · รออนุมัติในเมนู รออนุมัติ"); render();
+    },
     nav: () => $("#shell").classList.toggle("nav-open"),
     range: (d) => { S.range = d.v; render(); },
-    pickAppt: (d) => { const a = D.appts.find((x) => x.id === d.v); S.posAppt = a.id; S.posCust = a.cust; S.posStylist = a.stylist; S.cart = []; S.pay = null; S.coupon = null; S.pdpa = false; render(); },
+    pickAppt: (d) => { const a = D.apptById(d.v); S.posAppt = a.id; S.posCust = a.cust; S.posStylist = a.stylist; S.cart = []; S.pay = null; S.coupon = null; S.pdpa = false; render(); },
     walkin: () => { S.posAppt = null; S.posCust = null; S.cart = []; S.pay = null; S.coupon = null; render(); setTimeout(() => $("#phone")?.focus(), 0); },
     clearCust: () => A.walkin(),
     findCust: () => {
@@ -742,9 +972,22 @@
     rm: (d) => { S.cart.splice(+d.v, 1); if (!S.cart.length) S.pay = null; render(); },
     pay: (d) => { S.pay = d.v; render(); },
     coupon: () => { S.modal = couponModal; render(); },
-    useCoupon: (d) => { S.coupon = { name: d.n, v: +d.v }; S.modal = null; render(); },
+    useCoupon: (d) => { S.coupon = { name: d.n, v: +d.v, p: +d.p || 0 }; S.modal = null; render(); },
     unCoupon: () => { S.coupon = null; render(); },
-    checkout: () => { const c = cust(S.posCust); const t = S.cart.reduce((a, b) => a + b.price * b.qty, 0) - (S.coupon?.v || 0); if (S.posAppt) D.appts.find((a) => a.id === S.posAppt).status = "paid"; c.points += Math.floor(t / 200); toast(`✓ ปิดบิล ฿${baht(t)} แล้ว · ${c.name} ได้ +${Math.floor(t / 200)} แต้ม · ตัดสต็อกแล้ว`); A.walkin(); },
+    checkout: () => {
+      const c = cust(S.posCust), br = D.oneBranch();
+      const sub = S.cart.reduce((a, b) => a + b.price * b.qty, 0), disc = Math.min(sub, S.coupon?.v || 0), t = sub - disc, pts = Math.floor(t / 200);
+      const ymd = D.today.replace(/-/g, ""), seq = D.bills.filter((b) => b.br === br && b.no.includes("-" + ymd + "-")).length + 1;
+      const no = `${br}-${ymd}-${String(seq).padStart(4, "0")}`;
+      const PM = { cash: "CASH", qr: "QR", card: "CREDIT_CARD", transfer: "TRANSFER", wallet: "EWALLET" };
+      const pay = S.pay === "split" ? [{ method: "CASH", amt: Math.ceil(t / 2) }, { method: "TRANSFER", amt: t - Math.ceil(t / 2) }] : [{ method: PM[S.pay] || "CASH", amt: t }];
+      const catOf = (id) => (D.serviceCats.find((x) => x.items.some((i) => i.id === id)) || { id: "other" }).id.toUpperCase();
+      D.addBill({ no, br, time: `${D.today} ${nowClock()}`, date: D.today, paid: 1, sub, disc, total: t, pts, stylist: S.posStylist || null, assist: S.posAssist || null, items: S.cart.map((l) => ({ name: l.name, cat: catOf(l.id), qty: l.qty, amt: l.price * l.qty })), pay, cust: c.id });
+      if (S.posAppt) D.editAppt(D.apptById(S.posAppt), { status: "paid" });
+      D.editCust(c, { points: (c.points || 0) + pts - (S.coupon?.p || 0), bills: (c.bills || 0) + 1, last: thd(D.today), pdpa: c.pdpa || S.pdpa });
+      let cut = 0; S.cart.forEach((l) => { if (l.id.startsWith("r_")) { const x = D.stock.find((y) => y.br === br && y.code === l.id.slice(2)) || D.stock.find((y) => y.code === l.id.slice(2)); if (x) { D.editStock(x, { qty: Math.max(0, x.qty - l.qty) }); cut++; } } });
+      toast(`✓ ปิดบิล ${no} ฿${baht(t)} · ${c.name} +${pts} แต้ม${cut ? ` · ตัดสต็อก ${cut} รายการ` : ""}`); A.walkin();
+    },
     custFilter: (d) => { S.custFilter = d.v; render(); },
     custSel: (d) => { S.custSel = d.v; render(); },
     custPage: (d) => { S.custPage = +d.v; render(); window.scrollTo(0, 0); },
@@ -758,14 +1001,14 @@
     stockFilter: (d) => { S.stockFilter = d.v; render(); },
     apTab: (d) => { S.apTab = d.v; render(); },
     leaveTab: (d) => { S.leaveTab = d.v; render(); },
-    leave: (d) => { const l = D.leaves.find((x) => x.id === d.v); l.status = d.s; toast(d.s === "approved" ? `อนุมัติคำร้องของ ${l.who} แล้ว` : `ไม่อนุมัติคำร้องของ ${l.who}`); render(); },
+    leave: (d) => { const l = D.leaves.find((x) => x.id === d.v); D.setLeave(l, d.s); toast(d.s === "approved" ? `อนุมัติคำร้องของ ${l.who} แล้ว` : `ไม่อนุมัติคำร้องของ ${l.who}`); render(); },
     confirmPayroll: () => { S.modal = confirmModal("อนุมัติเงินเดือนงวดนี้?", `${D.payroll.length} คน · รวม ฿${baht(D.payroll.reduce((a, b) => a + b.net, 0))} · อนุมัติแล้วงวดนี้จะถูกล็อก แก้ไขไม่ได้`, "ยืนยันอนุมัติ", "payrollOk"); render(); },
-    payrollOk: () => { S.modal = null; toast("อนุมัติเงินเดือนแล้ว (ตัวอย่าง)"); render(); },
-    clock: () => { S.clockedIn = !S.clockedIn; toast(S.clockedIn ? "เข้างาน 08:52 · ตรงเวลา" : "ออกงานแล้ว"); render(); },
+    payrollOk: () => { S.modal = null; S.payrollOk = true; toast("อนุมัติงวดนี้แล้ว · ล็อกงวด"); render(); },
+    clock: () => { const t = nowClock(), inNow = !(D.clockLog[0] && D.clockLog[0].type === "in" && D.clockLog[0].date === new Date().toISOString().slice(0, 10)); D.addClock({ type: inNow ? "in" : "out", time: t, date: new Date().toISOString().slice(0, 10) }); toast(inNow ? `เข้างาน ${t} แล้ว` : `ออกงาน ${t} แล้ว`); render(); },
     openAppt: (d) => { S.drawer = apptDrawer(d.v); render(); },
-    newAppt: () => toast("แตะช่องว่างในตารางช่างเพื่อจอง (ตัวอย่าง)"),
-    checkin: (d) => { D.appts.find((a) => a.id === d.v).status = "in"; S.drawer = null; toast("เช็กอินแล้ว · ลูกค้าเข้าคิวหน้า POS"); render(); },
-    noshow: (d) => { D.appts.find((a) => a.id === d.v).status = "noshow"; S.drawer = null; render(); },
+    checkin: (d) => { D.editAppt(D.apptById(d.v), { status: "in" }); S.drawer = null; toast("เช็กอินแล้ว · ลูกค้าเข้าคิวหน้า POS"); render(); },
+    noshow: (d) => { D.editAppt(D.apptById(d.v), { status: "noshow" }); S.drawer = null; toast("บันทึกว่าลูกค้าไม่มาแล้ว"); render(); },
+    custGoAppt: (d) => { const a = D.apptById(d.v); if (a.cust) A.custGo({ v: a.cust }); else A.close(); },
     toPos: (d) => { S.drawer = null; location.hash = "#/pos"; A.pickAppt(d); },
     close: () => { S.drawer = null; render(); },
     closeModal: () => { S.modal = null; render(); },
@@ -779,9 +1022,11 @@
     if (stop && !stop.contains(t)) return;
     if (stop && t.contains(stop)) return; // คลิกในกล่อง ไม่ปิด overlay
     if (t.tagName === "A") e.preventDefault();
-    A[t.dataset.action]?.(t.dataset);
+    A[t.dataset.action]?.(t.dataset, e, t);
   });
   document.addEventListener("change", (e) => {
+    const fk = e.target.dataset.f;
+    if (fk) { const [o, ...path] = fk.split("."); let obj = S[o]; while (path.length > 1) { const k3 = path.shift(); obj = obj[k3] = obj[k3] || {}; } obj[path[0]] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (fk === "lf.from" || fk === "lf.to") render(); return; }
     const k2 = e.target.dataset.change; if (!k2) return;
     if (k2 === "role") { S.role = e.target.value; S.branch = ROLES[S.role].branch; location.hash = "#/" + HOME[S.role]; render(); return; }
     if (k2 === "pdpa") S.pdpa = e.target.checked; else S[k2] = e.target.value;
@@ -789,6 +1034,8 @@
     render();
   });
   document.addEventListener("input", (e) => {
+    const fk = e.target.dataset.f;
+    if (fk) { const [o, ...path] = fk.split("."); let obj = S[o]; while (path.length > 1) { const k3 = path.shift(); obj = obj[k3] = obj[k3] || {}; } obj[path[0]] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (S[o]) { S[o].err = ""; S[o].force = false; } return; }
     const nk = e.target.dataset.nc;
     if (nk && S.nc) { if (nk === "pdpa") S.nc.pdpa = e.target.checked; else S.nc[nk] = e.target.value; if (nk === "phone") { const l = e.target.closest(".field")?.querySelector("label .faint"); if (l) l.textContent = `(${e.target.value.replace(/\D/g, "").length}/10)`; } return; }
     const k2 = e.target.dataset.input; if (!k2 || k2 === "phone") return;
