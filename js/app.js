@@ -67,7 +67,8 @@
       { id: "stock", ico: "📦", label: "สต็อก", badge: () => D.stock.filter((s) => s.qty < s.min).length },
       { id: "approvals", ico: "✅", label: "คำร้องลา", badge: () => D.leaves.filter((l) => l.status === "pending").length },
       { id: "finance", ico: "📈", label: "การเงิน" },
-      { id: "perms", ico: "🔐", label: "สิทธิ์การใช้งาน" },
+      { id: "users", ico: "🪪", label: "บัญชีผู้ใช้ & ตำแหน่ง", badge: () => usersList().filter((u) => !u.active && !u.approved).length },
+      { id: "perms", ico: "🔐", label: "สิทธิ์ตามตำแหน่ง" },
     ]},
   ];
   // สิทธิ์ตั้งต้น (เจ้าของ/HR แก้ได้ในหน้า "สิทธิ์การใช้งาน")
@@ -96,13 +97,13 @@
   const EDIT_DEFAULT = { services: [...TOP, "account"], commission: [...TOP, "account"], feedback: [...TOP, "admin"] };
   const PERM_LOCK = ["owner", "hr"]; // กำหนดสิทธิ์ได้
   const perms = () => D.getSet("perms2", PERM_DEFAULT);
-  const can = (page, role = S.role) => page === "perms" ? PERM_LOCK.includes(role) : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
+  const can = (page, role = S.role) => page === "perms" || page === "users" ? PERM_LOCK.includes(role) : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
   const canEdit = (page, role = S.role) => (D.getSet("permsEdit2", EDIT_DEFAULT)[page] || []).includes(role);
   const navItems = () => NAV.flatMap((g) => g.items).filter((i) => can(i.id));
   const TITLES = {
     dashboard: "รายงาน", pos: "POS ลงยอด", promo: "โปรโมชั่น", booking: "จองคิว", customers: "ลูกค้า", stock: "สต็อก", chatbot: "แชทบอท LINE",
     approvals: "คำร้องลา", finance: "การเงิน (กำไร-ขาดทุน)", clock: "ลงเวลาเข้า-ออก", mycomm: "คอมของฉัน", myqueue: "คิวของฉันวันนี้", leave: "ลางาน",
-    services: "บริการ & ราคา", feedback: "ร้องเรียน / คำแนะนำจากลูกค้า", team: "วันทำงานของช่าง · ใครมา ใครหยุด", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามบทบาท",
+    services: "บริการ & ราคา", feedback: "ร้องเรียน / คำแนะนำจากลูกค้า", team: "วันทำงานของช่าง · ใครมา ใครหยุด", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามตำแหน่ง", users: "บัญชีผู้ใช้ & ตำแหน่ง",
   };
   const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", manager: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos" };
   const HOME = new Proxy({}, { get: (_, r) => (can(HOME_PREF[r], r) ? HOME_PREF[r] : (NAV.flatMap((g) => g.items).find((i) => can(i.id, r)) || { id: "clock" }).id) });
@@ -140,9 +141,9 @@
       <div class="app ${page === "pos" ? "compact" : ""}" id="shell">
         ${sidebar(page)}
         <div class="main">
-          <div class="demo-bar">🔍 ต้นแบบสำหรับทดลอง · ดูในมุมของ
-            <select data-change="role">${Object.entries(ROLES).map(([r, v]) => `<option value="${r}" ${r === S.role ? "selected" : ""}>${v.name}</option>`).join("")}</select>
-            <span style="opacity:.8">${window.MH_DRIVE ? `☁️ ฐานข้อมูล Google Drive · <b data-sync>${{ ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]}</b>` : `💾 ข้อมูลเก็บในเครื่องนี้ · <a href="#" data-action="settings" style="color:inherit;text-decoration:underline">เชื่อม Google Drive</a>`} · ชื่อและเบอร์ลูกค้าปิดบางส่วน · ไม่กระทบระบบเดิม</span>
+          <div class="demo-bar">${window.MH_USER ? `👤 <b>${esc(window.MH_USER.name || window.MH_USER.user)}</b> · ${ROLES[S.role].name}${window.MH_USER.branch && window.MH_USER.branch !== "ALL" ? " · สาขา" + brName(window.MH_USER.branch) : ""}` : `🔍 โหมดตัวอย่าง · ดูในมุมของตำแหน่ง
+            <select data-change="role">${Object.entries(ROLES).map(([r, v]) => `<option value="${r}" ${r === S.role ? "selected" : ""}>${v.name}</option>`).join("")}</select>`}
+            <span style="opacity:.8">${window.MH_DRIVE ? `☁️ ฐานข้อมูล Google Drive · <b data-sync>${{ ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]}</b>` : `💾 ข้อมูลทดลองเก็บในเครื่องนี้`} · ${window.MH_USER ? (ROLES[S.role].staff ? "ข้อมูลลูกค้าปิดบางส่วนสำหรับตำแหน่งนี้" : "ข้อมูลลูกค้าเต็ม") : "ชื่อและเบอร์ลูกค้าปิดบางส่วน"} · ไม่กระทบระบบเดิม</span>
           </div>
           <header class="topbar">
             <button class="btn ghost menu-btn" data-action="nav" aria-label="เปิดเมนู">☰</button>
@@ -189,13 +190,13 @@
   }
 
   function branchPicker() {
-    if (isStaff()) return `<span class="pill muted">สาขา${brName("NGW")}</span>`;
+    if (isStaff()) return `<span class="pill muted">สาขา${brName(S.branch === "ALL" ? "NGW" : S.branch)}</span>`;
     const list = ROLES[S.role].all ? D.branches : D.branches.filter((b) => b.code === ROLES[S.role].branch);
     return `<select class="select branch-select" data-change="branch" aria-label="เลือกสาขา">
       ${list.map((b) => `<option value="${b.code}" ${b.code === S.branch ? "selected" : ""}>📍 ${b.code === "ALL" ? b.name : `${b.name} (${b.code})`}</option>`).join("")}
     </select>`;
   }
-  const myName = () => (D.stylists.find((x) => x.role === "ช่าง" && !x.billsOnly && x.id !== "ยังไม่ระบุช่าง") || {}).id;
+  const myName = () => (window.MH_USER && window.MH_USER.staff) || (D.stylists.find((x) => x.role === "ช่าง" && !x.billsOnly && x.id !== "ยังไม่ระบุช่าง") || {}).id;
   const branchLabel = () => (S.branch === "ALL" ? "ทุกสาขา" : "สาขา" + brName(S.branch));
 
   // ================= PAGES =================
@@ -708,8 +709,8 @@
     </div>`;
   };
   // หน้า "คอมของฉัน" ใช้บิลจริงของช่างที่ยอดสูงสุดในสาขาเป็นตัวอย่าง
-  const myNick = () => { const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.stylist && (m[b.stylist] = (m[b.stylist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
-  const myAssist = () => { const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.assist && (m[b.assist] = (m[b.assist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
+  const myNick = () => { if (window.MH_USER && window.MH_USER.staff) return window.MH_USER.staff; const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.stylist && (m[b.stylist] = (m[b.stylist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
+  const myAssist = () => { if (window.MH_USER && window.MH_USER.staff) return window.MH_USER.staff; const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.assist && (m[b.assist] = (m[b.assist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
   PAGES.mycomm = () => {
     if (S.role === "admin") return `<div class="callout info">💬 ค่าคอมของแอดมินยังไม่มีสูตรในระบบเดิม เช่น คิดจากจำนวนคิวที่จองได้ หรือยอดบิลจากลูกค้าที่แอดมินปิดการขาย · บอกสูตรมาได้ แล้วหน้านี้จะคำนวณให้อัตโนมัติ</div>
       <div class="grid g-3 mt"><div class="card kpi"><div class="label">คิวที่จองวันนี้ (ทุกช่องทางออนไลน์)</div><div class="value num">${D.appts.filter((a) => a.channel !== "Walk-in").length}</div></div></div>`;
@@ -908,14 +909,54 @@
       ${f.staff ? `<div class="callout info">เรื่องนี้จะส่งถึงช่าง${esc(f.staff)} ด้วย</div>` : `<div class="callout info">ไม่ระบุช่าง · ทุกคนในร้านเห็น แต่ไม่ส่งถึงช่างคนใดเป็นการเฉพาะ</div>`}`,
       `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="fbSave">บันทึก</button>`); };
 
+  // ---------- บัญชีผู้ใช้ & ตำแหน่ง (HR / เจ้าของ) ----------
+  // ตำแหน่ง = สิทธิ์ที่เห็นเมนู · HR เพิ่ม/แก้บัญชีเองได้ หรือส่งลิงก์ให้พนักงานกรอกสมัครเอง แล้วกดอนุมัติ
+  const LIVE = () => !!window.MH_USER;
+  const usersList = () => (LIVE() ? window.MH_USERS || [] : D.getSet("demoUsers", [
+    { user: "owner", name: "เจ้าของร้าน", role: "owner", branch: "ALL", active: true, approved: true },
+    { user: "hr01", name: "ฝ่ายบุคคล", role: "hr", branch: "ALL", active: true, approved: true },
+    { user: "front.ngw", name: "รหัสกลาง งามวงศ์วาน", role: "central", branch: "NGW", active: true, approved: true },
+  ]));
+  const invitesList = () => (LIVE() ? (window.MH_INVITES || []).filter((i) => i.status === "open") : D.getSet("demoInvites", []));
+  const inviteUrl = (code) => `${location.origin}${location.pathname}#invite=${code}`;
+  const roleOpts = () => Object.entries(ROLES).filter(([r]) => r !== "owner" || S.role === "owner").map(([r, v]) => [r, v.name]);
+  PAGES.users = () => {
+    const all = usersList(), pend = all.filter((u) => !u.active && !u.approved), act = all.filter((u) => u.active || u.approved), inv = invitesList();
+    const row = (u) => `<tr><td><b>${esc(u.user)}</b></td><td>${esc(u.name || "")}${u.nick ? ` <span class="faint">(${esc(u.nick)})</span>` : ""}</td><td>${ROLES[u.role] ? pill([ROLES[u.role].name, "info"]) : pill(["ยังไม่กำหนด", "warn"])}</td><td>${u.branch === "ALL" || !u.branch ? "ทุกสาขา" : brName(u.branch)}</td><td>${u.active ? pill(["ใช้งาน", "ok"]) : u.approved ? pill(["ปิดใช้งาน", "muted"]) : pill(["รออนุมัติ", "warn"])}</td><td class="r"><button class="btn sm ${u.active || u.approved ? "" : "primary"}" data-action="userEdit" data-v="${esc(u.user)}">${u.active || u.approved ? "✏️ แก้" : "✅ ตรวจ & อนุมัติ"}</button></td></tr>`;
+    return `
+    ${LIVE() ? "" : `<div class="callout info" style="margin-bottom:16px">โหมดตัวอย่าง · บัญชีในหน้านี้ยังไม่ใช้ล็อกอินจริง เมื่อเปิดใช้ตัวเชื่อม Google แล้ว รหัสผ่านจะเก็บแบบเข้ารหัสใน Google Sheet</div>`}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:16px"><div class="faint">${act.length} บัญชีใช้งาน${pend.length ? ` · <b style="color:var(--bad,#b3261e)">${pend.length} รออนุมัติ</b>` : ""}</div><div class="spacer"></div>
+      <button class="btn" data-action="invNew">🔗 สร้างลิงก์สมัคร</button><button class="btn primary" data-action="userNew">＋ เพิ่มผู้ใช้</button></div>
+    ${pend.length ? `<div class="card" style="border-left:4px solid var(--accent,#a07a3c);margin-bottom:16px"><div class="card-h"><h3>ใบสมัครรออนุมัติ</h3></div><div class="card-b table-wrap"><table class="table rtable"><thead><tr><th>ผู้ใช้</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>สาขา</th><th>สถานะ</th><th></th></tr></thead><tbody>${pend.map(row).join("")}</tbody></table></div></div>` : ""}
+    <div class="card"><div class="card-b table-wrap"><table class="table rtable"><thead><tr><th>ผู้ใช้</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>สาขา</th><th>สถานะ</th><th></th></tr></thead><tbody>${act.map(row).join("")}</tbody></table></div></div>
+    ${inv.length ? `<div class="card mt"><div class="card-h"><h3>ลิงก์สมัครที่ยังเปิดอยู่</h3><span class="hint">ส่งให้คนที่จะสมัคร 1 ลิงก์ต่อ 1 คน</span></div><div class="card-b">${inv.map((i) => `<div class="todo"><div style="flex:1;min-width:0"><div class="t">${ROLES[i.role] ? ROLES[i.role].name : "ยังไม่กำหนดตำแหน่ง"}${i.branch && i.branch !== "ALL" ? " · " + brName(i.branch) : ""}${i.note ? " · " + esc(i.note) : ""}</div><div class="faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(inviteUrl(i.code))}</div></div><button class="btn sm" data-action="copyMsg" data-v="${esc(inviteUrl(i.code))}">📋 คัดลอก</button><button class="btn sm" data-action="invClose" data-v="${i.code}">ปิดลิงก์</button></div>`).join("")}</div></div>` : ""}`;
+  };
+  const userModal = () => { const f = S.uf;
+    return modal(f.isNew ? "เพิ่มผู้ใช้" : `บัญชี ${esc(f.user)}`, `${errBox("uf")}${f.msg ? `<div class="callout info mt">${f.msg}</div>` : ""}
+      <div class="grid g-2 mt"><div class="field"><label>ชื่อผู้ใช้ (User) *</label>${f.isNew ? inp("uf", "user", 'placeholder="a-z 0-9 เช่น nok01" autocapitalize="none"') : `<div class="input" style="background:#f6f2ec">${esc(f.user)}</div>`}</div>
+        <div class="field"><label>${f.isNew ? "รหัสผ่านเริ่มต้น *" : "ตั้งรหัสผ่านใหม่ (เว้นว่าง = ไม่เปลี่ยน)"}</label>${inp("uf", "pass", 'type="password" autocomplete="new-password" placeholder="อย่างน้อย 6 ตัว"')}</div></div>
+      <div class="grid g-2"><div class="field"><label>ชื่อ-นามสกุล</label>${inp("uf", "name")}</div><div class="field"><label>ชื่อเล่น</label>${inp("uf", "nick")}</div></div>
+      <div class="grid g-2"><div class="field"><label>ตำแหน่ง *</label>${sel("uf", "role", [["", "— เลือกตำแหน่ง —"], ...roleOpts()])}</div><div class="field"><label>สาขา</label>${sel("uf", "branch", D.branches.map((b) => [b.code, b.code === "ALL" ? "ทุกสาขา" : `${b.name} (${b.code})`]))}</div></div>
+      <div class="grid g-2"><div class="field"><label>เบอร์โทร</label>${inp("uf", "phone", 'type="tel"')}</div><div class="field"><label>ชื่อในบิล/คิว (ช่าง/ผู้ช่วย)</label>${inp("uf", "staff", 'placeholder="ใช้จับคู่ค่าคอมและคิว"')}</div></div>
+      <label class="check"><input type="checkbox" data-f="uf.active" ${f.active ? "checked" : ""}><span><b>เปิดใช้งานบัญชีนี้</b><br><span class="faint">ปิด = เข้าสู่ระบบไม่ได้ (ใช้ตอนพนักงานลาออก)</span></span></label>`,
+      `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="userSave">${f.isNew ? "เพิ่มผู้ใช้" : "บันทึก"}</button>`); };
+  const invModal = () => { const f = S.iv;
+    return modal("สร้างลิงก์สมัครรายบุคคล", f.link ? `<div class="callout ok mt">✅ สร้างลิงก์แล้ว · ส่งให้ผู้สมัครทาง LINE ได้เลย ใช้ได้ 1 คน</div>
+        <div class="input mt" style="word-break:break-all;height:auto">${esc(f.link)}</div><button class="btn primary block mt" data-action="copyMsg" data-v="${esc(f.link)}">📋 คัดลอกลิงก์</button>
+        <div class="faint mt">ผู้สมัครกรอก ชื่อ ชื่อเล่น เบอร์ และตั้ง User/Password เอง · ใบสมัครจะขึ้นในหน้านี้ให้กดอนุมัติ</div>` : `${errBox("iv")}
+      <div class="faint mt">กำหนดตำแหน่งและสาขาไว้ก่อนได้ หรือเว้นไว้แล้วค่อยกำหนดตอนอนุมัติ</div>
+      <div class="grid g-2 mt"><div class="field"><label>ตำแหน่ง</label>${sel("iv", "role", [["", "— กำหนดตอนอนุมัติ —"], ...roleOpts().filter(([r]) => r !== "owner")])}</div><div class="field"><label>สาขา</label>${sel("iv", "branch", D.branches.map((b) => [b.code, b.code === "ALL" ? "ทุกสาขา" : `${b.name} (${b.code})`]))}</div></div>
+      <div class="field"><label>หมายเหตุ (เช่น ชื่อผู้สมัคร)</label>${inp("iv", "note")}</div>`,
+      f.link ? `<button class="btn" data-action="closeModal">ปิด</button>` : `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="invCreate">สร้างลิงก์</button>`); };
+
   // ---------- สิทธิ์การใช้งาน (เฉพาะเจ้าของ) ----------
   PAGES.perms = () => { const roles = Object.keys(ROLES), P = perms(), E = D.getSet("permsEdit2", EDIT_DEFAULT);
     const cell = (on, act, p, r, lock) => `<td class="c" style="text-align:center"><input type="checkbox" ${on ? "checked" : ""} ${lock ? "disabled" : ""} data-action="${act}" data-p="${p}" data-r="${r}" style="width:20px;height:20px"></td>`;
     return `
-    <div class="callout info" style="margin-bottom:16px">🔐 ติ๊กเพื่อกำหนดว่าแต่ละบทบาทเห็นเมนูไหน · บันทึกทันที · เมนู "สิทธิ์การใช้งาน" เปิดได้เฉพาะเจ้าของและฝ่ายบุคคล · ช่างและผู้ช่วยเห็นเฉพาะข้อมูลของตัวเอง</div>
+    <div class="callout info" style="margin-bottom:16px">🔐 ติ๊กเพื่อกำหนดว่าแต่ละตำแหน่งเห็นเมนูไหน · บันทึกทันที · เมนู "สิทธิ์" และ "บัญชีผู้ใช้" เปิดได้เฉพาะเจ้าของและฝ่ายบุคคล · ช่างและผู้ช่วยเห็นข้อมูลลูกค้าแบบปิดบางส่วน · ช่างและผู้ช่วยเห็นเฉพาะข้อมูลของตัวเอง</div>
     <div class="card"><div class="card-h"><h3>เมนูที่เห็น</h3><div class="right"><button class="btn sm" data-action="permReset">คืนค่าตั้งต้น</button></div></div><div class="card-b table-wrap"><table class="table">
       <thead><tr><th>เมนู</th>${roles.map((r) => `<th style="text-align:center">${ROLES[r].name}</th>`).join("")}</tr></thead>
-      <tbody>${NAV.flatMap((g) => g.items).map((i) => `<tr><td>${i.ico} ${i.label}</td>${roles.map((r) => cell(i.id === "perms" ? PERM_LOCK.includes(r) : (P[i.id] || []).includes(r), "permToggle", i.id, r, i.id === "perms")).join("")}</tr>`).join("")}</tbody></table></div></div>
+      <tbody>${NAV.flatMap((g) => g.items).map((i) => `<tr><td>${i.ico} ${i.label}</td>${roles.map((r) => cell(["perms", "users"].includes(i.id) ? PERM_LOCK.includes(r) : (P[i.id] || []).includes(r), "permToggle", i.id, r, ["perms", "users"].includes(i.id))).join("")}</tr>`).join("")}</tbody></table></div></div>
     <div class="card mt"><div class="card-h"><h3>แก้ไขได้ (นอกจากดู)</h3></div><div class="card-b table-wrap"><table class="table">
       <thead><tr><th>เรื่อง</th>${roles.map((r) => `<th style="text-align:center">${ROLES[r].name}</th>`).join("")}</tr></thead>
       <tbody>${[["services", "✂️ แก้บริการ & ราคา"], ["commission", "💵 แก้ % ค่าคอม / บทบาทช่าง"], ["feedback", "📣 บันทึกเรื่องร้องเรียน / คำแนะนำ"]].map(([k, t]) => `<tr><td>${t}</td>${roles.map((r) => cell((E[k] || []).includes(r), "permEditToggle", k, r)).join("")}</tr>`).join("")}</tbody></table></div></div>`; };
@@ -1068,14 +1109,10 @@
     return modal("ตั้งค่า", `
       <div class="nc-sec">ฐานข้อมูล</div>
       ${on ? `<div class="callout ok">✅ เชื่อม Google Drive แล้ว · ทุกการบันทึกเขียนลง Google Sheet "Mind Hair ERP Database" ในโฟลเดอร์ Mind Hair ERP Data · สถานะล่าสุด: ${{ ok: "บันทึกครบ", saving: "กำลังบันทึก…", error: "บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE] || "-"}</div>`
-        : `<div class="callout ${window.MH_DRIVE_ERR ? "bad" : "warn"}">${window.MH_DRIVE_ERR ? `⚠️ เชื่อม Drive ไม่สำเร็จ: ${esc(window.MH_DRIVE_ERR)} · ตอนนี้ใช้ข้อมูลในเครื่องแทน` : "ตอนนี้ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น"}</div>`}
-      ${errBox("dc")}${S.dc.msg ? `<div class="callout ok mt">${S.dc.msg}</div>` : ""}
-      <div class="field mt"><label>Web app URL ของตัวเชื่อม (Apps Script)</label>${inp("dc", "url", 'placeholder="https://script.google.com/macros/s/.../exec"')}</div>
-      <div class="field"><label>รหัสลับ (API_KEY ในตัวเชื่อม)</label>${inp("dc", "key", 'type="password" autocomplete="off"')}</div>
-      <div class="row"><button class="btn primary" data-action="dcConnect">${on ? "บันทึกการเชื่อมต่อใหม่" : "🔗 เชื่อม Google Drive"}</button>${on ? `<button class="btn danger-text" data-action="dcOff">ยกเลิกการเชื่อม</button>` : ""}</div>
+        : `<div class="callout warn">โหมดตัวอย่าง · ข้อมูลที่ทดลองกรอกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น · ชื่อและเบอร์ลูกค้าปิดบางส่วน</div>`}
       ${on && n ? `<div class="callout info mt">มีข้อมูลที่เคยกรอกไว้ในเครื่องนี้ ${n} รายการ<div class="mt"><button class="btn primary" data-action="dcMigrate">⬆ ย้ายข้อมูลจากเครื่องนี้ขึ้น Drive</button></div></div>` : ""}
       <div class="nc-sec">ข้อมูลระบบ</div>
-      <dl class="dl"><dt>ข้อมูล ณ</dt><dd>${thd(D.generatedAt)} ${D.generatedAt.slice(11)} น.</dd><dt>ผู้ใช้</dt><dd>${ROLES[S.role].who} · ${ROLES[S.role].name}</dd></dl>`,
+      <dl class="dl"><dt>ข้อมูล ณ</dt><dd>${thd(D.generatedAt)} ${D.generatedAt.slice(11)} น.</dd><dt>ผู้ใช้</dt><dd>${window.MH_USER ? esc(window.MH_USER.user) + " · " + esc(window.MH_USER.name || "") : ROLES[S.role].who} · ${ROLES[S.role].name}</dd></dl>`,
       `<button class="btn" data-action="closeModal">ปิด</button>${on ? "" : `<button class="btn danger-text" data-action="resetAsk">🗑 ล้างข้อมูลทดลองในเครื่อง</button>`}`);
   };
 
@@ -1094,6 +1131,37 @@
 
   // ---------- events ----------
   const A = {
+    userNew: () => { S.uf = { isNew: true, user: "", pass: "", name: "", nick: "", phone: "", role: "", branch: "NGW", staff: "", active: true, err: "" }; S.modal = userModal; render(); },
+    userEdit: (d) => { const u = usersList().find((x) => x.user === d.v); S.uf = { isNew: false, pass: "", err: "", ...u, nick: u.nick || "", phone: u.phone || "", staff: u.staff || u.nick || "", branch: u.branch || "NGW", active: u.active || !u.approved, msg: !u.active && !u.approved ? "ใบสมัครนี้รออนุมัติ · ตรวจข้อมูล เลือกตำแหน่ง แล้วกดบันทึก" : "" }; S.modal = userModal; render(); },
+    userSave: async () => {
+      const f = S.uf;
+      if (!/^[a-zA-Z0-9._-]{3,30}$/.test(f.user || "")) { f.err = "ชื่อผู้ใช้ใช้ได้เฉพาะ a-z 0-9 . _ - ยาว 3–30 ตัว"; return render(); }
+      if (!f.role) { f.err = "เลือกตำแหน่ง"; return render(); }
+      if ((f.isNew || f.pass) && String(f.pass).length < 6) { f.err = "รหัสผ่านอย่างน้อย 6 ตัว"; return render(); }
+      if (f.isNew && usersList().some((u) => u.user.toLowerCase() === f.user.toLowerCase())) { f.err = "ชื่อผู้ใช้นี้มีคนใช้แล้ว"; return render(); }
+      const row = { user: f.user.trim(), name: f.name, nick: f.nick, phone: f.phone, role: f.role, branch: ROLES[f.role].all ? "ALL" : f.branch === "ALL" ? "NGW" : f.branch, staff: f.staff, active: !!f.active, approved: true };
+      if (LIVE()) {
+        f.err = ""; f.msg = "กำลังบันทึก…"; render();
+        try { const j = await window.MH_CALL("userSave", { row: { ...row, pass: f.pass || "" }, isNew: f.isNew }); if (!j.ok) { f.msg = ""; f.err = j.error; return render(); }
+          const l = window.MH_USERS, i = l.findIndex((u) => u.user === j.user.user); if (i >= 0) l[i] = j.user; else l.push(j.user);
+        } catch (e) { f.msg = ""; f.err = "เชื่อมต่อไม่ได้ ลองใหม่"; return render(); }
+      } else { const l = usersList().slice(), i = l.findIndex((u) => u.user === row.user); if (i >= 0) l[i] = { ...l[i], ...row }; else l.push(row); D.setSet("demoUsers", l); }
+      S.modal = null; toast(`บันทึกบัญชี ${row.user} · ${ROLES[row.role].name}`); render();
+    },
+    invNew: () => { S.iv = { role: "", branch: "NGW", note: "", err: "", link: "" }; S.modal = invModal; render(); },
+    invCreate: async () => {
+      const f = S.iv, br = f.role && ROLES[f.role].all ? "ALL" : f.branch;
+      if (LIVE()) {
+        try { const j = await window.MH_CALL("inviteCreate", { role: f.role, branch: br, note: f.note }); if (!j.ok) { f.err = j.error; return render(); } (window.MH_INVITES = window.MH_INVITES || []).push(j.invite); f.link = inviteUrl(j.invite.code); }
+        catch (e) { f.err = "เชื่อมต่อไม่ได้ ลองใหม่"; return render(); }
+      } else { const code = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); D.setSet("demoInvites", [...invitesList(), { code, role: f.role, branch: br, note: f.note, status: "open" }]); f.link = inviteUrl(code); }
+      render();
+    },
+    invClose: async (d) => {
+      if (LIVE()) { try { await window.MH_CALL("inviteClose", { code: d.v }); const i = window.MH_INVITES.find((x) => x.code === d.v); if (i) i.status = "closed"; } catch (e) { return toast("เชื่อมต่อไม่ได้"); } }
+      else D.setSet("demoInvites", invitesList().filter((i) => i.code !== d.v));
+      toast("ปิดลิงก์แล้ว"); render();
+    },
     fbTab: (d) => { S.fbTab = d.v; render(); },
     fbNew: () => { S.fb = { type: "suggest", tone: "complain", br: D.oneBranch(), staff: "", channel: "LINE", cust: "", detail: "", err: "" }; S.modal = fbModal; render(); },
     fbSave: () => { const f = S.fb; if (!f.type) { f.err = "เลือกหมวด"; render(); return; } if (!f.detail.trim()) { f.err = "ใส่รายละเอียด"; render(); return; } const l = fbAll().slice(); l.unshift({ id: "f" + Date.now().toString(36), date: D.today, type: f.type, tone: f.type === "comment" ? f.tone : "", br: f.br, staff: f.staff, channel: f.channel, cust: f.cust.trim(), detail: f.detail.trim(), by: ROLES[S.role].who, read: [] }); D.setSet("feedback", l); S.modal = null; toast(f.staff ? `บันทึกแล้ว · ส่งถึงช่าง${f.staff}` : "บันทึกแล้ว · ทุกคนในร้านเห็น"); render(); },
@@ -1215,8 +1283,8 @@
     },
     resetAsk: () => { S.modal = confirmModal("ล้างข้อมูลทดลองทั้งหมด?", "บิล คิว ลูกค้า สต็อก และค่าใช้จ่ายที่กรอกในต้นแบบนี้จะหายทั้งหมด กลับเป็นข้อมูลตั้งต้นจากระบบเดิม", "ล้างข้อมูล", "resetOk"); render(); },
     resetOk: () => window.MH_RESET(),
-    logout: () => { S.modal = confirmModal("ออกจากระบบ?", "ต้องเลือกตำแหน่งเข้าสู่ระบบใหม่", "ออกจากระบบ", "logoutOk"); render(); },
-    logoutOk: () => { S.modal = null; S.loggedOut = true; render(); },
+    logout: () => { S.modal = confirmModal("ออกจากระบบ?", window.MH_USER ? "ต้องใส่ชื่อผู้ใช้และรหัสผ่านใหม่เมื่อเข้าใช้ครั้งถัดไป" : "ต้องเลือกตำแหน่งเข้าสู่ระบบใหม่", "ออกจากระบบ", "logoutOk"); render(); },
+    logoutOk: () => { S.modal = null; if (window.MH_USER) return window.MH_LOGOUT(); S.loggedOut = true; render(); },
     login: (d) => { S.loggedOut = false; S.role = d.v; S.branch = ROLES[d.v].branch; location.hash = "#/" + HOME[d.v]; render(); },
     // ----- พนักงาน -----
     lfType: (d) => { S.lf.type = d.v; render(); },
@@ -1349,6 +1417,7 @@
   // ลิงก์ตรงตามตำแหน่ง เช่น index.html?role=stylist
   const qRole = new URLSearchParams(location.search).get("role");
   if (ROLES[qRole]) { S.role = qRole; S.branch = ROLES[qRole].branch; }
+  if (window.MH_USER) { const u = window.MH_USER; S.role = ROLES[u.role] ? u.role : "stylist"; S.branch = ROLES[S.role].all ? "ALL" : u.branch && u.branch !== "ALL" ? u.branch : ROLES[S.role].branch; ROLES[S.role] = { ...ROLES[S.role], branch: S.branch, who: u.nick || u.name || u.user }; }
   window.MH_ONSYNC = () => { const el = document.querySelector("[data-sync]"); if (el) el.textContent = { ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]; };
   // ---------- ดึงหน้าลงเพื่อรีเฟรช (มือถือ / iPad) ----------
   (() => {

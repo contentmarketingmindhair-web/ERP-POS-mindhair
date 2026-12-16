@@ -26,8 +26,8 @@
     if (!ops.length) return;
     window.MH_SYNC_STATE = "saving"; window.MH_ONSYNC && window.MH_ONSYNC();
     try {
-      const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: window.MH_DRIVE.key, ops }) });
-      const j = await r.json(); if (!j.ok) throw new Error(j.error || "save failed");
+      const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "save", token: window.MH_DRIVE.token, ops }) });
+      const j = await r.json(); if (j.auth) { window.MH_LOGOUT && window.MH_LOGOUT(); return; } if (!j.ok) throw new Error(j.error || "save failed");
       window.MH_SYNC_STATE = "ok";
     } catch (e) {
       console.warn(e); window.MH_SYNC_STATE = "error";
@@ -43,7 +43,7 @@
     (queue[table] = queue[table] || new Map()).set(String(r[IDK[table]]), r);
     if (!noTimer && !timer) timer = setTimeout(flush, 700);
   }
-  window.MH_PUSH = async (ops) => { const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: window.MH_DRIVE.key, ops }) }); return r.json(); };
+  window.MH_PUSH = async (ops) => { const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "save", token: window.MH_DRIVE.token, ops }) }); return r.json(); };
   // ใส่ข้อมูลที่เคยกรอกกลับเข้าไป
   R.customers.unshift(...ST.newCust);
   R.customers.forEach((c) => ST.custEdit[c.id] && Object.assign(c, ST.custEdit[c.id]));
