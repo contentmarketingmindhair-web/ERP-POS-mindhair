@@ -30,71 +30,76 @@
   const pill = ([t, c]) => `<span class="pill ${c}">${t}</span>`;
 
   // ---------- บทบาท → เมนูที่เห็น ----------
-  // ตามโน้ตเจ้าของ: เจ้าของ/ผู้บริหารเห็นทุกอย่าง (กำหนดสิทธิ์ได้เฉพาะเจ้าของ) · ผู้จัดการสาขาเห็นเฉพาะสาขาตัวเอง
-  // ช่าง (ช่างใหญ่ ค่าคอม % ตั้งได้รายคน) กับ ผู้ช่วย (ผู้ช่วยช่าง ค่าคอม 5%) แยกกัน
+  // ตามที่เจ้าของกำหนด: เจ้าของ/ผู้บริหาร/HR เห็นทุกเมนู (ผู้บริหารกำหนดสิทธิ์ไม่ได้)
+  // ช่าง (ค่าคอม % ตั้งได้รายคน) กับ ผู้ช่วย (5%) เห็นเฉพาะข้อมูลของตัวเอง
   const ROLES = {
     owner: { name: "เจ้าของ", who: "Owner", branch: "ALL", all: true },
     exec: { name: "ผู้บริหาร", who: "ผู้บริหาร", branch: "ALL", all: true },
-    manager: { name: "ผู้จัดการสาขา", who: "ผู้จัดการ NGW", branch: "NGW" },
+    hr: { name: "ฝ่ายบุคคล (HR)", who: "HR", branch: "ALL", all: true },
+    account: { name: "บัญชี", who: "บัญชี", branch: "ALL", all: true },
+    central: { name: "รหัสกลางหน้าร้าน", who: "หน้าร้าน NGW", branch: "NGW" },
     admin: { name: "แอดมิน", who: "แอดมิน", branch: "ALL", all: true },
-    cashier: { name: "พนักงานหน้าร้าน / แคชเชียร์", who: "แคชเชียร์ NGW", branch: "NGW" },
     stylist: { name: "ช่าง", who: "ช่าง (ตัวอย่าง)", branch: "NGW", staff: "ช่าง" },
     assistant: { name: "ผู้ช่วยช่าง", who: "ผู้ช่วย (ตัวอย่าง)", branch: "NGW", staff: "ผู้ช่วย" },
   };
   const isStaff = () => !!ROLES[S.role].staff;
   const NAV = [
     { group: "หน้าร้าน", items: [
-      { id: "pos", ico: "🧾", label: "เปิดบิล (POS)" },
+      { id: "pos", ico: "🧾", label: "POS ลงยอด" },
       { id: "booking", ico: "📅", label: "จองคิว" },
-      { id: "customers", ico: "👤", label: "ลูกค้า & โปร" },
+      { id: "customers", ico: "👤", label: "ลูกค้า" },
+      { id: "promo", ico: "🎉", label: "โปรโมชั่น" },
       { id: "chatbot", ico: "🤖", label: "แชทบอท" },
     ]},
     { group: "ของฉัน", items: [
-      { id: "clock", ico: "⏰", label: "ลงเวลาเข้า-ออก" },
       { id: "mycomm", ico: "💰", label: "คอมของฉัน" },
+      { id: "leave", ico: "📝", label: "ลางาน" },
+      { id: "clock", ico: "⏰", label: "ลงเวลาเข้า-ออก" },
       { id: "myqueue", ico: "📅", label: "คิวของฉันวันนี้" },
-      { id: "leave", ico: "📝", label: "ขอลา / สลับวัน" },
     ]},
     { group: "จัดการร้าน", items: [
-      { id: "dashboard", ico: "📊", label: "ภาพรวม" },
+      { id: "dashboard", ico: "📊", label: "รายงาน" },
       { id: "services", ico: "✂️", label: "บริการ & ราคา" },
       { id: "commission", ico: "💵", label: "ค่าคอมพนักงาน" },
       { id: "stock", ico: "📦", label: "สต็อก", badge: () => D.stock.filter((s) => s.qty < s.min).length },
-      { id: "approvals", ico: "✅", label: "คำร้องลา / อนุมัติ", badge: () => D.leaves.filter((l) => l.status === "pending").length },
-      { id: "finance", ico: "📈", label: "กำไร-ขาดทุน" },
+      { id: "approvals", ico: "✅", label: "คำร้องลา", badge: () => D.leaves.filter((l) => l.status === "pending").length },
+      { id: "finance", ico: "📈", label: "การเงิน" },
       { id: "perms", ico: "🔐", label: "สิทธิ์การใช้งาน" },
     ]},
   ];
-  // สิทธิ์ตั้งต้น (เจ้าของแก้ได้ในหน้า "สิทธิ์การใช้งาน")
+  // สิทธิ์ตั้งต้น (เจ้าของ/HR แก้ได้ในหน้า "สิทธิ์การใช้งาน")
+  const TOP = ["owner", "exec", "hr"];
   const PERM_DEFAULT = {
-    pos: ["owner", "exec", "manager", "cashier"],
-    booking: ["owner", "exec", "manager", "admin", "cashier"],
-    customers: ["owner", "exec", "admin", "cashier"],
-    chatbot: ["owner", "exec", "manager", "admin", "cashier"],
-    clock: ["manager", "cashier", "stylist", "assistant"],
-    mycomm: ["stylist", "assistant"],
-    myqueue: ["stylist", "assistant"],
-    leave: ["manager", "cashier", "stylist", "assistant"],
-    dashboard: ["owner", "exec"],
-    services: ["owner", "exec", "manager", "admin"],
-    commission: ["owner", "exec", "manager", "admin", "cashier"],
-    stock: ["owner", "exec", "manager", "cashier"],
-    approvals: ["owner", "exec", "manager"],
-    finance: ["owner", "exec"],
-    perms: ["owner"],
+    pos: [...TOP, "account", "central", "stylist", "assistant"],
+    booking: [...TOP, "account", "central", "admin", "stylist"],
+    customers: [...TOP, "account", "admin"],
+    promo: [...TOP, "account", "admin"],
+    chatbot: [...TOP, "account", "central", "admin", "stylist", "assistant"],
+    mycomm: ["admin", "stylist", "assistant"],
+    leave: [...TOP, "account", "central", "stylist", "assistant"],
+    clock: [...TOP],
+    myqueue: [...TOP],
+    dashboard: [...TOP, "account"],
+    services: [...TOP, "account", "admin", "stylist", "assistant"],
+    commission: [...TOP, "account", "central"],
+    stock: [...TOP, "account", "central", "stylist", "assistant"],
+    approvals: [...TOP, "central"],
+    finance: [...TOP, "account"],
+    perms: ["owner", "hr"],
   };
   // แก้ไขได้ (นอกเหนือจากดู): บริการ&ราคา และ % ค่าคอม
-  const EDIT_DEFAULT = { services: ["owner", "exec", "manager"], commission: ["owner", "exec", "manager"] };
-  const perms = () => D.getSet("perms", PERM_DEFAULT);
-  const can = (page, role = S.role) => page === "perms" ? role === "owner" : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
-  const canEdit = (page, role = S.role) => (D.getSet("permsEdit", EDIT_DEFAULT)[page] || []).includes(role);
+  const EDIT_DEFAULT = { services: [...TOP, "account"], commission: [...TOP, "account"] };
+  const PERM_LOCK = ["owner", "hr"]; // กำหนดสิทธิ์ได้
+  const perms = () => D.getSet("perms2", PERM_DEFAULT);
+  const can = (page, role = S.role) => page === "perms" ? PERM_LOCK.includes(role) : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
+  const canEdit = (page, role = S.role) => (D.getSet("permsEdit2", EDIT_DEFAULT)[page] || []).includes(role);
   const navItems = () => NAV.flatMap((g) => g.items).filter((i) => can(i.id));
   const TITLES = {
-    dashboard: "ภาพรวม", pos: "เปิดบิล (POS)", booking: "จองคิว", customers: "ลูกค้า & โปร", stock: "สต็อก", chatbot: "แชทบอท LINE",
-    approvals: "คำร้องลา / อนุมัติ", finance: "กำไร-ขาดทุน", clock: "ลงเวลาเข้า-ออก", mycomm: "คอมของฉัน", myqueue: "คิวของฉันวันนี้", leave: "ขอลา / สลับวัน",
+    dashboard: "รายงาน", pos: "POS ลงยอด", promo: "โปรโมชั่น", booking: "จองคิว", customers: "ลูกค้า", stock: "สต็อก", chatbot: "แชทบอท LINE",
+    approvals: "คำร้องลา", finance: "การเงิน (กำไร-ขาดทุน)", clock: "ลงเวลาเข้า-ออก", mycomm: "คอมของฉัน", myqueue: "คิวของฉันวันนี้", leave: "ลางาน",
     services: "บริการ & ราคา", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามบทบาท",
   };
-  const HOME_PREF = { owner: "dashboard", exec: "dashboard", manager: "pos", admin: "customers", cashier: "pos", stylist: "clock", assistant: "clock" };
+  const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos" };
   const HOME = new Proxy({}, { get: (_, r) => (can(HOME_PREF[r], r) ? HOME_PREF[r] : (NAV.flatMap((g) => g.items).find((i) => can(i.id, r)) || { id: "clock" }).id) });
 
   // ---------- state ----------
@@ -174,7 +179,7 @@
     const items = navItems().slice(0, 4);
     return `<nav class="bottom-nav">${items.map((i) => {
       const b = i.badge ? i.badge() : 0;
-      return `<a href="#/${i.id}" class="${i.id === page ? "on" : ""}"><span class="ico">${i.ico}${b ? `<i>${b}</i>` : ""}</span>${i.label.replace(" (POS)", "").replace("ลูกค้า & โปร", "ลูกค้า").replace("ค่าคอมพนักงาน", "ค่าคอม").replace("คำร้องลา / อนุมัติ", "อนุมัติ").replace("ลงเวลาเข้า-ออก", "ลงเวลา").replace("คิวของฉันวันนี้", "คิวของฉัน")}</a>`;
+      return `<a href="#/${i.id}" class="${i.id === page ? "on" : ""}"><span class="ico">${i.ico}${b ? `<i>${b}</i>` : ""}</span>${i.label.replace(" (POS)", "").replace("POS ลงยอด", "POS").replace("ค่าคอมพนักงาน", "ค่าคอม").replace("ลงเวลาเข้า-ออก", "ลงเวลา").replace("คิวของฉันวันนี้", "คิวของฉัน")}</a>`;
     }).join("")}<a href="#" data-action="nav"><span class="ico">☰</span>เมนู</a></nav>`;
   }
 
@@ -265,15 +270,17 @@
 
   // ---------- POS: แท็บ เปิดบิลใหม่ / ประวัติบิล ----------
   const posTabs = () => {
-    const n = D.billsIn().length;
+    const n = billsSeen().length;
     return `<div class="tabs" style="margin-bottom:14px"><button class="${S.posView === "new" ? "on" : ""}" data-action="posView" data-v="new">🧾 เปิดบิลใหม่</button><button class="${S.posView === "history" ? "on" : ""}" data-action="posView" data-v="history">📚 ประวัติบิลย้อนหลัง <span class="count">${baht(n)}</span></button></div>`;
   };
   const PER = 50;
+  const meBill = () => (S.role === "assistant" ? myAssist() : myNick());
+  const billsSeen = () => (isStaff() ? D.billsIn().filter((b) => b.stylist === meBill() || b.assist === meBill()) : D.billsIn());
   function histRows() {
     const q = S.histQ.trim().toLowerCase(), qd = q.replace(/\D/g, "");
     const today = D.today;
     const from = { today: today, "7d": addDays(today, -6), "30d": addDays(today, -29), all: "", unpaid: "" }[S.histRange];
-    return D.billsIn().filter((b) => {
+    return billsSeen().filter((b) => {
       if (S.histRange === "unpaid" ? b.paid : from && b.date < from) return false;
       if (!q) return true;
       const c = b.cust ? cust(b.cust) : null;
@@ -347,6 +354,7 @@
   PAGES.pos = () => {
     if (S.posView === "history") return posTabs() + posHistory();
     const c = cust(S.posCust);
+    if (isStaff() && !S.posStylist) { S.posStylist = S.role === "stylist" ? myNick() : ""; if (S.role === "assistant") S.posAssist = myAssist(); }
     if (!S.posStylist || !D.stylists.some((x) => x.id === S.posStylist)) S.posStylist = (D.stylists.find((x) => x.role === "ช่าง" && x.id !== "ยังไม่ระบุช่าง") || {}).id || "";
     const unpaid = D.billsIn().filter((b) => !b.paid).length;
     const sub = S.cart.reduce((a, b) => a + b.price * b.qty, 0);
@@ -446,7 +454,7 @@
   PAGES.booking = () => {
     const date = S.bookDate || D.today, view = S.bookView || "day";
     const H0 = 9, H1 = 21, span = H1 - H0;
-    const list = D.apptsOn(date);
+    const list = D.apptsOn(date).filter((a) => S.role !== "stylist" || a.stylist === myName());
     const ch = {}; list.forEach((a) => (ch[a.channel] = (ch[a.channel] || 0) + 1));
     const counts = Object.fromEntries(Object.keys(APPT).map((s) => [s, list.filter((a) => a.status === s).length]));
     const head = `
@@ -462,7 +470,7 @@
       </div>`;
     if (view !== "day") return head + bookingCal(date, view);
     // จัดคิวที่เวลาทับกันให้แยกเป็นแถวในช่างคนเดียวกัน
-    const names = [...new Set([...D.stylists.filter((s) => s.role === "ช่าง" && !s.billsOnly).map((s) => s.id), ...list.map((a) => a.stylist)])];
+    const names = S.role === "stylist" ? [myName()] : [...new Set([...D.stylists.filter((s) => s.role === "ช่าง" && !s.billsOnly).map((s) => s.id), ...list.map((a) => a.stylist)])];
     const lanes = names.map((n) => {
       const rows = [];
       list.filter((a) => a.stylist === n).sort((a, b) => a.start - b.start).forEach((a) => { let r = rows.findIndex((end) => end <= a.start + 0.01); if (r < 0) { r = rows.length; rows.push(0); } rows[r] = a.end; a._row = r; });
@@ -509,7 +517,7 @@
     }
     const first = date.slice(0, 8) + "01", start = weekStart(first);
     const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
-    const all = D.apptsRange(cells[0], cells[41]);
+    const all = D.apptsRange(cells[0], cells[41]).filter((a) => S.role !== "stylist" || a.stylist === myName());
     return `<div class="card"><div class="card-b"><div class="month-grid">${["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"].map((d) => `<div class="mh">${d}</div>`).join("")}${cells.map((d) => {
       const n = all.filter((a) => a.date === d).length;
       return `<button class="mday ${d.slice(0, 7) !== date.slice(0, 7) ? "out" : ""} ${d === D.today ? "today" : ""}" data-action="bookGo" data-v="${d}"><span>${+d.slice(8)}</span>${n ? `<b>${n} คิว</b>` : ""}</button>`;
@@ -698,6 +706,8 @@
   const myNick = () => { const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.stylist && (m[b.stylist] = (m[b.stylist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
   const myAssist = () => { const m = {}; D.bills.forEach((b) => b.br === "NGW" && b.assist && (m[b.assist] = (m[b.assist] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] || "-"; };
   PAGES.mycomm = () => {
+    if (S.role === "admin") return `<div class="callout info">💬 ค่าคอมของแอดมินยังไม่มีสูตรในระบบเดิม เช่น คิดจากจำนวนคิวที่จองได้ หรือยอดบิลจากลูกค้าที่แอดมินปิดการขาย · บอกสูตรมาได้ แล้วหน้านี้จะคำนวณให้อัตโนมัติ</div>
+      <div class="grid g-3 mt"><div class="card kpi"><div class="label">คิวที่จองวันนี้ (ทุกช่องทางออนไลน์)</div><div class="value num">${D.appts.filter((a) => a.channel !== "Walk-in").length}</div></div></div>`;
     const asst = S.role === "assistant", me = asst ? myAssist() : myNick(), st = D.staffBy(me) || { rate: asst ? D.ASSIST_RATE : 10 };
     const mine = D.bills.filter((b) => b.paid && (asst ? b.assist === me : b.stylist === me));
     const cm = (b) => ((D.billComm(b).find((c) => c.name === me && c.role === (asst ? "ผู้ช่วย" : "ช่าง")) || {}).amt || 0);
@@ -770,7 +780,7 @@
   PAGES.services = () => {
     const cats = D.serviceCats.filter((c) => c.id !== "retail"), cid = cats.some((c) => c.id === S.svcCat) ? S.svcCat : cats[0].id, c = cats.find((x) => x.id === cid), ed = canEdit("services");
     return `
-    ${ed ? "" : `<div class="callout info" style="margin-bottom:16px">👁 ดูได้อย่างเดียว · แก้ราคาได้เฉพาะเจ้าของ ผู้บริหาร และผู้จัดการสาขา</div>`}
+    ${ed ? "" : `<div class="callout info" style="margin-bottom:16px">👁 ดูได้อย่างเดียว · แก้ราคาได้เฉพาะเจ้าของ ผู้บริหาร ฝ่ายบุคคล และบัญชี</div>`}
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:16px"><div class="seg">${cats.map((x) => `<button class="${x.id === cid ? "on" : ""}" data-action="svcCat" data-v="${x.id}">${x.icon} ${x.name} <span class="faint">${x.items.length}</span></button>`).join("")}</div><div class="spacer"></div>${ed ? `<button class="btn primary" data-action="svcNew">＋ เพิ่มบริการ</button>` : ""}</div>
     <div class="card"><div class="card-b table-wrap"><table class="table rtable">
       <thead><tr><th>บริการ</th><th class="r">ราคาเริ่มต้น</th><th class="r">ราคาสูงสุด</th>${ed ? "<th></th>" : ""}</tr></thead>
@@ -809,14 +819,31 @@
       <div class="field"><label>ข้อความตอบกลับ *</label><textarea class="input" rows="4" data-f="bm.reply">${esc(S.bm.reply)}</textarea></div>`,
     `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="botSave">บันทึก</button>`);
 
+  // ---------- โปรโมชั่น ----------
+  const PROMO_DEFAULT = [
+    { name: "สมาชิกใหม่ ลด 10%", detail: "ลดทุกบริการในบิลแรกหลังสมัครสมาชิก", from: "2026-12-01", to: "2026-12-31", on: true },
+    { name: "แลกแต้ม 100 แต้ม = ส่วนลด 100 บาท", detail: "ใช้ได้ทุกสาขา", from: "2026-01-01", to: "2026-12-31", on: true },
+  ];
+  const promos = () => D.getSet("promos", PROMO_DEFAULT);
+  PAGES.promo = () => `
+    <div class="row" style="margin-bottom:16px"><div class="faint">${promos().filter((p) => p.on).length} โปรที่เปิดใช้อยู่</div><div class="spacer"></div><button class="btn primary" data-action="promoNew">＋ เพิ่มโปรโมชั่น</button></div>
+    <div class="grid g-2">${promos().map((p, i) => `<div class="card"><div class="card-b"><div class="row" style="justify-content:space-between"><b>${esc(p.name)}</b>${pill(p.on ? ["เปิดใช้", "ok"] : ["ปิด", "muted"])}</div>
+      <div class="faint" style="margin:6px 0">${esc(p.detail)}</div><div class="faint num">${thd(p.from)} – ${thd(p.to)}</div>
+      <div class="row mt"><button class="btn sm" data-action="promoEdit" data-v="${i}">✏️ แก้</button><button class="btn sm" data-action="promoToggle" data-v="${i}">${p.on ? "ปิดโปร" : "เปิดโปร"}</button></div></div></div>`).join("") || `<div class="empty">ยังไม่มีโปรโมชั่น</div>`}</div>`;
+  const promoModal = () => modal(S.pm.i >= 0 ? "แก้โปรโมชั่น" : "เพิ่มโปรโมชั่น", `${errBox("pm")}
+      <div class="field mt"><label>ชื่อโปร *</label>${inp("pm", "name", 'placeholder="เช่น ทำสีแถมทรีตเมนต์"')}</div>
+      <div class="field"><label>รายละเอียด</label>${inp("pm", "detail", 'placeholder="เงื่อนไข / สาขาที่ร่วม"')}</div>
+      <div class="grid g-2"><div class="field"><label>เริ่ม</label>${inp("pm", "from", 'type="date"')}</div><div class="field"><label>ถึง</label>${inp("pm", "to", 'type="date"')}</div></div>`,
+    `<button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="promoSave">บันทึก</button>`);
+
   // ---------- สิทธิ์การใช้งาน (เฉพาะเจ้าของ) ----------
-  PAGES.perms = () => { const roles = Object.keys(ROLES), P = perms(), E = D.getSet("permsEdit", EDIT_DEFAULT);
+  PAGES.perms = () => { const roles = Object.keys(ROLES), P = perms(), E = D.getSet("permsEdit2", EDIT_DEFAULT);
     const cell = (on, act, p, r, lock) => `<td class="c" style="text-align:center"><input type="checkbox" ${on ? "checked" : ""} ${lock ? "disabled" : ""} data-action="${act}" data-p="${p}" data-r="${r}" style="width:20px;height:20px"></td>`;
     return `
-    <div class="callout info" style="margin-bottom:16px">🔐 ติ๊กเพื่อกำหนดว่าแต่ละบทบาทเห็นเมนูไหน · บันทึกทันที · เมนู "สิทธิ์การใช้งาน" เปิดได้เฉพาะเจ้าของ · ผู้จัดการสาขาเห็นเฉพาะสาขาตัวเอง</div>
+    <div class="callout info" style="margin-bottom:16px">🔐 ติ๊กเพื่อกำหนดว่าแต่ละบทบาทเห็นเมนูไหน · บันทึกทันที · เมนู "สิทธิ์การใช้งาน" เปิดได้เฉพาะเจ้าของและฝ่ายบุคคล · ช่างและผู้ช่วยเห็นเฉพาะข้อมูลของตัวเอง</div>
     <div class="card"><div class="card-h"><h3>เมนูที่เห็น</h3><div class="right"><button class="btn sm" data-action="permReset">คืนค่าตั้งต้น</button></div></div><div class="card-b table-wrap"><table class="table">
       <thead><tr><th>เมนู</th>${roles.map((r) => `<th style="text-align:center">${ROLES[r].name}</th>`).join("")}</tr></thead>
-      <tbody>${NAV.flatMap((g) => g.items).map((i) => `<tr><td>${i.ico} ${i.label}</td>${roles.map((r) => cell(i.id === "perms" ? r === "owner" : (P[i.id] || []).includes(r), "permToggle", i.id, r, i.id === "perms")).join("")}</tr>`).join("")}</tbody></table></div></div>
+      <tbody>${NAV.flatMap((g) => g.items).map((i) => `<tr><td>${i.ico} ${i.label}</td>${roles.map((r) => cell(i.id === "perms" ? PERM_LOCK.includes(r) : (P[i.id] || []).includes(r), "permToggle", i.id, r, i.id === "perms")).join("")}</tr>`).join("")}</tbody></table></div></div>
     <div class="card mt"><div class="card-h"><h3>แก้ไขได้ (นอกจากดู)</h3></div><div class="card-b table-wrap"><table class="table">
       <thead><tr><th>เรื่อง</th>${roles.map((r) => `<th style="text-align:center">${ROLES[r].name}</th>`).join("")}</tr></thead>
       <tbody>${[["services", "✂️ แก้บริการ & ราคา"], ["commission", "💵 แก้ % ค่าคอม / บทบาทช่าง"]].map(([k, t]) => `<tr><td>${t}</td>${roles.map((r) => cell((E[k] || []).includes(r), "permEditToggle", k, r)).join("")}</tr>`).join("")}</tbody></table></div></div>`; };
@@ -995,6 +1022,10 @@
 
   // ---------- events ----------
   const A = {
+    promoNew: () => { S.pm = { i: -1, name: "", detail: "", from: D.today, to: addDays(D.today, 30), err: "" }; S.modal = promoModal; render(); },
+    promoEdit: (d) => { S.pm = { i: +d.v, ...promos()[+d.v], err: "" }; S.modal = promoModal; render(); },
+    promoSave: () => { const f = S.pm; if (!f.name.trim()) { f.err = "ใส่ชื่อโปร"; render(); return; } const l = promos().slice(), r = { name: f.name.trim(), detail: f.detail.trim(), from: f.from, to: f.to, on: f.i >= 0 ? l[f.i].on : true }; if (f.i >= 0) l[f.i] = r; else l.unshift(r); D.setSet("promos", l); S.modal = null; toast("บันทึกโปรโมชั่นแล้ว"); render(); },
+    promoToggle: (d) => { const l = promos().map((p) => ({ ...p })); l[+d.v].on = !l[+d.v].on; D.setSet("promos", l); render(); },
     cmMonth: (d) => { S.cmMonth = d.v; render(); },
     cmExport: () => { const ym = S.cmMonth || D.today.slice(0, 7); downloadCSV(`ค่าคอม-${ym}.csv`, [["พนักงาน", "บทบาท", "สาขา", "อัตรา %", "บิล", "ยอดบิล", "ค่าคอม"], ...commRows(ym).map((r) => [r.name, r.role, r.branch, r.rate, r.bills, r.rev, Math.round(r.comm)])]); },
     staffEdit: (d) => { const x = D.staffBy(d.v); S.sf = { name: x.name, role: x.role, rate: x.rate, branch: x.branch, err: "" }; S.modal = staffModal; render(); },
@@ -1008,9 +1039,9 @@
     botEdit: (d) => { const r = botRules()[+d.v]; S.bm = { i: +d.v, kw: r.kw, reply: r.reply, err: "" }; S.modal = botModal; render(); },
     botSave: () => { const f = S.bm; if (!f.kw.trim() || !f.reply.trim()) { f.err = "กรอกคำค้นและข้อความตอบกลับ"; render(); return; } const list = botRules().slice(); const r = { kw: f.kw.trim(), reply: f.reply.trim() }; if (f.i >= 0) list[f.i] = r; else list.push(r); D.setSet("chatbot", list); S.modal = null; toast("บันทึกคำตอบแล้ว"); render(); },
     botDel: (d) => { const list = botRules().slice(); list.splice(+d.v, 1); D.setSet("chatbot", list); toast("ลบแล้ว"); render(); },
-    permToggle: (d) => { const P = JSON.parse(JSON.stringify(perms())); const l = P[d.p] || (P[d.p] = []); const i = l.indexOf(d.r); if (i >= 0) l.splice(i, 1); else l.push(d.r); D.setSet("perms", P); toast(`${ROLES[d.r].name}: ${i >= 0 ? "ซ่อน" : "แสดง"}เมนู ${TITLES[d.p]}`); render(); },
-    permEditToggle: (d) => { const E = JSON.parse(JSON.stringify(D.getSet("permsEdit", EDIT_DEFAULT))); const l = E[d.p] || (E[d.p] = []); const i = l.indexOf(d.r); if (i >= 0) l.splice(i, 1); else l.push(d.r); D.setSet("permsEdit", E); render(); },
-    permReset: () => { D.setSet("perms", PERM_DEFAULT); D.setSet("permsEdit", EDIT_DEFAULT); toast("คืนค่าสิทธิ์ตั้งต้นแล้ว"); render(); },
+    permToggle: (d) => { const P = JSON.parse(JSON.stringify(perms())); const l = P[d.p] || (P[d.p] = []); const i = l.indexOf(d.r); if (i >= 0) l.splice(i, 1); else l.push(d.r); D.setSet("perms2", P); toast(`${ROLES[d.r].name}: ${i >= 0 ? "ซ่อน" : "แสดง"}เมนู ${TITLES[d.p]}`); render(); },
+    permEditToggle: (d) => { const E = JSON.parse(JSON.stringify(D.getSet("permsEdit2", EDIT_DEFAULT))); const l = E[d.p] || (E[d.p] = []); const i = l.indexOf(d.r); if (i >= 0) l.splice(i, 1); else l.push(d.r); D.setSet("permsEdit2", E); render(); },
+    permReset: () => { D.setSet("perms2", PERM_DEFAULT); D.setSet("permsEdit2", EDIT_DEFAULT); toast("คืนค่าสิทธิ์ตั้งต้นแล้ว"); render(); },
     // ----- ฟอร์มทั่วไป -----
     fPick: (d) => { S[d.o][d.k] = String(S[d.o][d.k]) === d.v ? "" : d.v; render(); },
     // ----- นัดคิว -----

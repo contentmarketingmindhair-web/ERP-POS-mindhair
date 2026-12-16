@@ -51,11 +51,12 @@ footer a{color:#c9a464}
   };
   const MODES = [["all", "ดูพร้อมกัน 3 จอ"], ["desktop", "คอม"], ["ipad", "iPad"], ["ipadL", "iPad แนวนอน"], ["phone", "มือถือ"]];
   const PAGES = [
-    ["?role=owner#/dashboard", "เจ้าของ · ภาพรวม"], ["?role=cashier#/pos", "แคชเชียร์ · เปิดบิล (POS)"], ["?role=owner#/booking", "เจ้าของ · จองคิว"],
-    ["?role=owner#/customers", "เจ้าของ · ลูกค้า"], ["?role=owner#/stock", "เจ้าของ · สต็อก"], ["?role=owner#/approvals", "เจ้าของ · คำร้องลา / อนุมัติ"],
-    ["?role=owner#/finance", "เจ้าของ · กำไร-ขาดทุน"], ["?role=stylist#/clock", "ช่าง · ลงเวลา"], ["?role=stylist#/mycomm", "ช่าง · คอมของฉัน"],
-    ["?role=owner#/commission", "เจ้าของ · ค่าคอมพนักงาน"], ["?role=owner#/perms", "เจ้าของ · สิทธิ์ตามบทบาท"], ["?role=admin#/services", "แอดมิน · บริการ & ราคา"],
-    ["?role=admin#/chatbot", "แอดมิน · แชทบอท"], ["?role=manager#/approvals", "ผู้จัดการสาขา · อนุมัติลา"], ["?role=assistant#/mycomm", "ผู้ช่วย · คอมของฉัน"],
+    ["?role=owner#/dashboard", "เจ้าของ · รายงาน"], ["?role=central#/pos", "รหัสกลางหน้าร้าน · POS ลงยอด"], ["?role=owner#/booking", "เจ้าของ · จองคิว"],
+    ["?role=owner#/customers", "เจ้าของ · ลูกค้า"], ["?role=admin#/promo", "แอดมิน · โปรโมชั่น"], ["?role=owner#/stock", "เจ้าของ · สต็อก"],
+    ["?role=hr#/approvals", "HR · คำร้องลา"], ["?role=account#/finance", "บัญชี · การเงิน"], ["?role=owner#/commission", "เจ้าของ · ค่าคอมพนักงาน"],
+    ["?role=owner#/perms", "เจ้าของ · สิทธิ์ตามบทบาท"], ["?role=admin#/services", "แอดมิน · บริการ & ราคา"], ["?role=admin#/chatbot", "แอดมิน · แชทบอท"],
+    ["?role=stylist#/pos", "ช่าง · POS (เฉพาะของตัวเอง)"], ["?role=stylist#/booking", "ช่าง · จองคิว (เฉพาะของตัวเอง)"], ["?role=stylist#/mycomm", "ช่าง · คอมของฉัน"],
+    ["?role=assistant#/mycomm", "ผู้ช่วย · คอมของฉัน"],
   ];
   let mode = "all", page = PAGES[1][0];
   const $ = (s) => document.querySelector(s);
