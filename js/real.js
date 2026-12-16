@@ -22,7 +22,7 @@
 
   const def = (k, get) => Object.defineProperty(D, k, { get, configurable: true });
   D.branches = [{ code: "ALL", name: "ทุกสาขา" }, ...R.branches];
-  D.serviceCats = R.serviceCats;
+  D.serviceCats = R.serviceCats.map((c) => (c.id === "perk" ? { ...c, name: "สิทธิ์ลูกค้า", icon: "🎁" } : c));
   D.customers = R.customers;
   D.leaves = R.leaves;
   D.payroll = R.payroll;

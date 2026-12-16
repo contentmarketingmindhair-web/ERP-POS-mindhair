@@ -282,6 +282,24 @@
   }
 
   // ---------- POS ----------
+  // เมนูบริการ: จัดกลุ่มตามชื่อบริการ แล้วแสดงความยาวผมเป็นปุ่มเล็กเรียงกัน อ่านแบบตารางราคา
+  const LEN_SHORT = { "เลยกลางหลังเป็นต้นไป": "เลยกลางหลัง+", "สั้นกว่าบ่า": "สั้นกว่าบ่า" };
+  function svcGroups(items, c) {
+    const groups = new Map();
+    items.forEach((it) => {
+      const parts = it.name.split(" · ").map((x) => x.trim());
+      const g = parts.length > 1 ? parts[0] : "รายการ";
+      let opt = (parts.length > 1 ? parts.slice(1) : parts).filter((x) => x !== "หญิง").join(" · ");
+      opt = LEN_SHORT[opt] || opt || parts[0];
+      (groups.get(g) || groups.set(g, []).get(g)).push({ ...it, opt, men: parts.includes("ชาย") || /ชาย$/.test(opt) });
+    });
+    return `<div class="svc-groups">${[...groups].map(([g, list]) => `
+      <div class="svc-group"><div class="svc-gname">${esc(g)}</div>
+        <div class="svc-opts">${list.map((it) => {
+          const inCart = S.cart.find((l) => l.id === it.id);
+          return `<button class="svc-opt ${inCart ? "added" : ""} ${it.men ? "men" : ""}" data-action="add" data-v="${it.id}" ${c ? "" : "disabled"} title="${esc(it.name)}"><span>${inCart ? "✓ " : ""}${esc(it.opt)}</span><b class="num">฿${baht(it.price)}</b></button>`;
+        }).join("")}</div></div>`).join("")}</div>`;
+  }
   PAGES.pos = () => {
     if (S.posView === "history") return posTabs() + posHistory();
     const c = cust(S.posCust);
@@ -336,12 +354,7 @@
           <div class="card-h"><h3>เลือกบริการ</h3><span class="hint">กดปุ่มเพื่อเพิ่มลงบิล</span></div>
           <div class="card-b">
             <div class="seg" style="margin-bottom:14px">${D.serviceCats.map((x) => `<button class="${x.id === S.posCat ? "on" : ""}" data-action="cat" data-v="${x.id}">${x.icon} ${x.name}</button>`).join("")}</div>
-            <div class="svc-grid">
-              ${cat.items.map((it) => {
-                const inCart = S.cart.find((l) => l.id === it.id);
-                return `<button class="svc ${inCart ? "added" : ""}" data-action="add" data-v="${it.id}" ${c ? "" : "disabled"}><b>${it.name}</b><small class="num">฿${baht(it.price)}${inCart ? " · ✓ ในบิล" : ""}</small></button>`;
-              }).join("")}
-            </div>
+            ${svcGroups(cat.items, c)}
             ${c ? "" : `<div class="faint mt">เลือกลูกค้าก่อน จึงจะเพิ่มบริการได้</div>`}
           </div>
         </div>
