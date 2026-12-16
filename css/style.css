@@ -443,3 +443,4 @@ a { color: inherit; }
   body.print-drawer .drawer { position: static; width: 100%; box-shadow: none; transform: none; }
   body.print-drawer .drawer-f, body.print-drawer .drawer-h .btn { display: none !important; }
 }
+.callout.ok { background: var(--ok-soft); color: var(--ok); }

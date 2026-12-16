@@ -11,12 +11,39 @@
   // ---------- ที่เก็บข้อมูลที่ทดลองกรอก (อยู่ในเบราว์เซอร์เครื่องนี้เท่านั้น) ----------
   const KEY = "mh_proto_v1";
   let ST = {};
-  try { ST = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { ST = {}; }
+  const DRIVE = !!window.MH_DRIVE;
+  if (!DRIVE) { try { ST = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { ST = {}; } }
   const blank = { newCust: [], custEdit: {}, newBills: [], billPaid: {}, newAppts: [], apptEdit: {}, newLeaves: [], leaveEdit: {}, stockEdit: {}, newStock: [], expenses: [], clock: [] };
   for (const k in blank) if (!ST[k]) ST[k] = blank[k];
   window.MH_STORE = ST;
-  window.MH_SAVE = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { console.warn(e); } };
+  window.MH_SAVE = DRIVE ? () => {} : () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { console.warn(e); } };
   window.MH_RESET = () => { localStorage.removeItem(KEY); location.reload(); };
+  // ---------- ซิงก์ขึ้น Google Drive (เมื่อเชื่อมแล้ว) ----------
+  const queue = {}; let timer = null;
+  window.MH_SYNC_STATE = DRIVE ? "ok" : "local";
+  const flush = async () => {
+    timer = null; const ops = Object.entries(queue).map(([table, m]) => ({ table, rows: [...m.values()] })); for (const k2 in queue) delete queue[k2];
+    if (!ops.length) return;
+    window.MH_SYNC_STATE = "saving"; window.MH_ONSYNC && window.MH_ONSYNC();
+    try {
+      const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: window.MH_DRIVE.key, ops }) });
+      const j = await r.json(); if (!j.ok) throw new Error(j.error || "save failed");
+      window.MH_SYNC_STATE = "ok";
+    } catch (e) {
+      console.warn(e); window.MH_SYNC_STATE = "error";
+      ops.forEach((op) => op.rows.forEach((row) => sync(op.table, row, true))); // เก็บไว้ลองใหม่
+      setTimeout(() => !timer && (timer = setTimeout(flush, 100)), 8000);
+    }
+    window.MH_ONSYNC && window.MH_ONSYNC();
+  };
+  const IDK = { customers: "id", bills: "no", appointments: "id", stock: "key", leaves: "id", expenses: "id", clock: "id" };
+  function sync(table, row, noTimer) {
+    if (!DRIVE) return;
+    const r = { ...row }; delete r._row; if (table === "stock") r.key = r.br + "|" + r.code;
+    (queue[table] = queue[table] || new Map()).set(String(r[IDK[table]]), r);
+    if (!noTimer && !timer) timer = setTimeout(flush, 700);
+  }
+  window.MH_PUSH = async (ops) => { const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: window.MH_DRIVE.key, ops }) }); return r.json(); };
   // ใส่ข้อมูลที่เคยกรอกกลับเข้าไป
   R.customers.unshift(...ST.newCust);
   R.customers.forEach((c) => ST.custEdit[c.id] && Object.assign(c, ST.custEdit[c.id]));
@@ -61,19 +88,20 @@
   D.apptsOn = (date) => R.appts.filter((a) => a.br === one() && a.date === date && live(a));
   D.apptsRange = (from, to) => R.appts.filter((a) => a.br === one() && a.date >= from && a.date <= to && live(a));
   D.apptById = (id) => R.appts.find((a) => a.id === id);
-  D.addAppt = (a) => { R.appts.push(a); ST.newAppts.push(a); window.MH_SAVE(); };
-  D.editAppt = (a, patch) => { Object.assign(a, patch); if (ST.newAppts.includes(a)) {} else ST.apptEdit[a.id] = { ...(ST.apptEdit[a.id] || {}), ...patch }; window.MH_SAVE(); };
-  D.addCust = (c) => { R.customers.unshift(c); custMap.set(c.id, c); ST.newCust.push(c); window.MH_SAVE(); };
-  D.editCust = (c, patch) => { Object.assign(c, patch); if (!ST.newCust.includes(c)) ST.custEdit[c.id] = { ...(ST.custEdit[c.id] || {}), ...patch }; window.MH_SAVE(); };
-  D.addBill = (b) => { bills.unshift(b); ST.newBills.push(b); if (b.cust) (byCust.get(b.cust) || byCust.set(b.cust, []).get(b.cust)).unshift(b); window.MH_SAVE(); };
-  D.payBill = (b, method) => { b.paid = 1; b.pay = [{ method, amt: b.total }]; if (ST.newBills.includes(b)) {} else ST.billPaid[b.no] = method; window.MH_SAVE(); };
-  D.addLeave = (l) => { R.leaves.unshift(l); ST.newLeaves.push(l); window.MH_SAVE(); };
-  D.setLeave = (l, status) => { l.status = status; if (!ST.newLeaves.includes(l)) ST.leaveEdit[l.id] = status; window.MH_SAVE(); };
-  D.editStock = (x, patch) => { Object.assign(x, patch); if (!ST.newStock.includes(x)) ST.stockEdit[x.br + "|" + x.code] = { ...(ST.stockEdit[x.br + "|" + x.code] || {}), ...patch }; window.MH_SAVE(); };
-  D.addStock = (x) => { R.stock.unshift(x); ST.newStock.push(x); window.MH_SAVE(); };
-  D.addExpense = (e) => { R.expenses.push(e); ST.expenses.push(e); window.MH_SAVE(); };
+  D.addAppt = (a) => { R.appts.push(a); ST.newAppts.push(a); window.MH_SAVE(); sync("appointments", a); };
+  D.editAppt = (a, patch) => { Object.assign(a, patch); if (ST.newAppts.includes(a)) {} else ST.apptEdit[a.id] = { ...(ST.apptEdit[a.id] || {}), ...patch }; window.MH_SAVE(); sync("appointments", a); };
+  D.addCust = (c) => { R.customers.unshift(c); custMap.set(c.id, c); ST.newCust.push(c); window.MH_SAVE(); sync("customers", c); };
+  D.editCust = (c, patch) => { Object.assign(c, patch); if (!ST.newCust.includes(c)) ST.custEdit[c.id] = { ...(ST.custEdit[c.id] || {}), ...patch }; window.MH_SAVE(); sync("customers", c); };
+  D.addBill = (b) => { bills.unshift(b); ST.newBills.push(b); if (b.cust) (byCust.get(b.cust) || byCust.set(b.cust, []).get(b.cust)).unshift(b); window.MH_SAVE(); sync("bills", b); };
+  D.payBill = (b, method) => { b.paid = 1; b.pay = [{ method, amt: b.total }]; if (ST.newBills.includes(b)) {} else ST.billPaid[b.no] = method; window.MH_SAVE(); sync("bills", b); };
+  D.addLeave = (l) => { R.leaves.unshift(l); ST.newLeaves.push(l); window.MH_SAVE(); sync("leaves", l); };
+  D.setLeave = (l, status) => { l.status = status; if (!ST.newLeaves.includes(l)) ST.leaveEdit[l.id] = status; window.MH_SAVE(); sync("leaves", l); };
+  D.editStock = (x, patch) => { Object.assign(x, patch); if (!ST.newStock.includes(x)) ST.stockEdit[x.br + "|" + x.code] = { ...(ST.stockEdit[x.br + "|" + x.code] || {}), ...patch }; window.MH_SAVE(); sync("stock", x); };
+  D.addStock = (x) => { R.stock.unshift(x); ST.newStock.push(x); window.MH_SAVE(); sync("stock", x); };
+  D.addExpense = (e) => { if (!e.id) e.id = "e" + Date.now().toString(36); R.expenses.push(e); ST.expenses.push(e); window.MH_SAVE(); sync("expenses", e); };
+  if (DRIVE && R.clock) ST.clock.push(...R.clock.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)));
   D.clockLog = ST.clock;
-  D.addClock = (r) => { ST.clock.unshift(r); window.MH_SAVE(); };
+  D.addClock = (r) => { r.id = r.id || "c" + Date.now().toString(36); ST.clock.unshift(r); window.MH_SAVE(); sync("clock", r); };
   def("appts", todays);
   def("apptsAll", () => R.appts.filter((a) => inBr(a.br)));
   def("stock", () => R.stock.filter((s) => inBr(s.br)));

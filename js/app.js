@@ -95,7 +95,7 @@
         <div class="main">
           <div class="demo-bar">🔍 ต้นแบบสำหรับทดลอง · ดูในมุมของ
             <select data-change="role">${Object.entries(ROLES).map(([r, v]) => `<option value="${r}" ${r === S.role ? "selected" : ""}>${v.name}</option>`).join("")}</select>
-            <span style="opacity:.7">ข้อมูลจริงจากระบบเดิม ณ ${D.generatedAt ? thd(D.generatedAt) + " " + D.generatedAt.slice(11) : "-"} น. · ชื่อและเบอร์ลูกค้าปิดบางส่วน · กดอะไรก็ไม่กระทบระบบจริง</span>
+            <span style="opacity:.8">${window.MH_DRIVE ? `☁️ ฐานข้อมูล Google Drive · <b data-sync>${{ ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]}</b>` : `💾 ข้อมูลเก็บในเครื่องนี้ · <a href="#" data-action="settings" style="color:inherit;text-decoration:underline">เชื่อม Google Drive</a>`} · ชื่อและเบอร์ลูกค้าปิดบางส่วน · ไม่กระทบระบบเดิม</span>
           </div>
           <header class="topbar">
             <button class="btn ghost menu-btn" data-action="nav" aria-label="เปิดเมนู">☰</button>
@@ -837,11 +837,23 @@
   };
 
   // ----- ตั้งค่า -----
-  const settingsModal = () => { const st = window.MH_STORE || {}; const n = ["newCust", "newBills", "newAppts", "newLeaves", "expenses", "newStock"].reduce((a, k2) => a + (st[k2]?.length || 0), 0) + Object.keys(st.apptEdit || {}).length + Object.keys(st.stockEdit || {}).length + Object.keys(st.leaveEdit || {}).length + Object.keys(st.custEdit || {}).length + Object.keys(st.billPaid || {}).length;
+  const localCount = () => { let st = {}; try { st = JSON.parse(localStorage.getItem("mh_proto_v1") || "{}"); } catch (e) {} return ["newCust", "newBills", "newAppts", "newLeaves", "expenses", "newStock", "clock"].reduce((a, k2) => a + (st[k2]?.length || 0), 0) + ["apptEdit", "stockEdit", "leaveEdit", "custEdit", "billPaid"].reduce((a, k2) => a + Object.keys(st[k2] || {}).length, 0); };
+  const settingsModal = () => {
+    if (!S.dc) { let c = {}; try { c = JSON.parse(localStorage.getItem("mh_drive") || "{}"); } catch (e) {} S.dc = { url: c.url || "", key: c.key || "", err: "", msg: "" }; }
+    const on = !!window.MH_DRIVE, n = localCount();
     return modal("ตั้งค่า", `
-      <dl class="dl mt"><dt>ข้อมูลตั้งต้น</dt><dd>ระบบเดิม ณ ${thd(D.generatedAt)} ${D.generatedAt.slice(11)} น.</dd><dt>สิ่งที่ทดลองทำ</dt><dd>${n} รายการ (เก็บในเบราว์เซอร์เครื่องนี้)</dd><dt>ผู้ใช้</dt><dd>${ROLES[S.role].who} · ${ROLES[S.role].name}</dd></dl>
-      <div class="callout warn mt">ล้างข้อมูลทดลอง = ลบบิล คิว ลูกค้า สต็อก ค่าใช้จ่าย ที่กรอกไว้ในต้นแบบนี้ แล้วกลับไปเป็นข้อมูลตั้งต้น (ไม่กระทบระบบจริง)</div>`,
-      `<button class="btn" data-action="closeModal">ปิด</button><button class="btn danger-text" data-action="resetAsk">🗑 ล้างข้อมูลทดลอง</button>`); };
+      <div class="nc-sec">ฐานข้อมูล</div>
+      ${on ? `<div class="callout ok">✅ เชื่อม Google Drive แล้ว · ทุกการบันทึกเขียนลง Google Sheet "Mind Hair ERP Database" ในโฟลเดอร์ Mind Hair ERP Data · สถานะล่าสุด: ${{ ok: "บันทึกครบ", saving: "กำลังบันทึก…", error: "บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE] || "-"}</div>`
+        : `<div class="callout ${window.MH_DRIVE_ERR ? "bad" : "warn"}">${window.MH_DRIVE_ERR ? `⚠️ เชื่อม Drive ไม่สำเร็จ: ${esc(window.MH_DRIVE_ERR)} · ตอนนี้ใช้ข้อมูลในเครื่องแทน` : "ตอนนี้ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น"}</div>`}
+      ${errBox("dc")}${S.dc.msg ? `<div class="callout ok mt">${S.dc.msg}</div>` : ""}
+      <div class="field mt"><label>Web app URL ของตัวเชื่อม (Apps Script)</label>${inp("dc", "url", 'placeholder="https://script.google.com/macros/s/.../exec"')}</div>
+      <div class="field"><label>รหัสลับ (API_KEY ในตัวเชื่อม)</label>${inp("dc", "key", 'type="password" autocomplete="off"')}</div>
+      <div class="row"><button class="btn primary" data-action="dcConnect">${on ? "บันทึกการเชื่อมต่อใหม่" : "🔗 เชื่อม Google Drive"}</button>${on ? `<button class="btn danger-text" data-action="dcOff">ยกเลิกการเชื่อม</button>` : ""}</div>
+      ${on && n ? `<div class="callout info mt">มีข้อมูลที่เคยกรอกไว้ในเครื่องนี้ ${n} รายการ<div class="mt"><button class="btn primary" data-action="dcMigrate">⬆ ย้ายข้อมูลจากเครื่องนี้ขึ้น Drive</button></div></div>` : ""}
+      <div class="nc-sec">ข้อมูลระบบ</div>
+      <dl class="dl"><dt>ข้อมูล ณ</dt><dd>${thd(D.generatedAt)} ${D.generatedAt.slice(11)} น.</dd><dt>ผู้ใช้</dt><dd>${ROLES[S.role].who} · ${ROLES[S.role].name}</dd></dl>`,
+      `<button class="btn" data-action="closeModal">ปิด</button>${on ? "" : `<button class="btn danger-text" data-action="resetAsk">🗑 ล้างข้อมูลทดลองในเครื่อง</button>`}`);
+  };
 
   const couponModal = () => `<div class="modal-wrap" data-action="closeModal"><div class="modal" data-stop>
       <h3>ใช้คูปอง / แลกแต้ม</h3><p class="faint">ลูกค้ามี ${cust(S.posCust).points} แต้ม</p>
@@ -921,7 +933,36 @@
     printBill: () => { document.body.classList.add("print-drawer"); window.print(); setTimeout(() => document.body.classList.remove("print-drawer"), 500); },
     payUnpaid: (d) => { const b = D.bills.find((x) => x.no === d.v); D.payBill(b, d.m); toast(`ปิดบิล ${b.no} ด้วย${PAYM[d.m]} แล้ว`); S.drawer = billDrawer(b.no); render(); },
     // ----- ระบบ -----
-    settings: () => { S.modal = settingsModal; render(); },
+    settings: () => { S.dc = null; S.modal = settingsModal; render(); },
+    dcConnect: async () => {
+      const f = S.dc, url = f.url.trim(), key = f.key.trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)) { f.err = "URL ต้องเป็นแบบ https://script.google.com/macros/s/…/exec"; return render(); }
+      if (!key) { f.err = "ใส่รหัสลับ"; return render(); }
+      f.err = ""; f.msg = "กำลังทดสอบการเชื่อมต่อ…"; render();
+      try { const j = await (await fetch(`${url}?action=ping&key=${encodeURIComponent(key)}`)).json(); if (!j.ok) throw new Error(j.error); localStorage.setItem("mh_drive", JSON.stringify({ url, key })); f.msg = `เชื่อมกับ "${esc(j.title)}" สำเร็จ กำลังโหลดใหม่…`; render(); setTimeout(() => location.reload(), 900); }
+      catch (e) { f.msg = ""; f.err = "เชื่อมไม่สำเร็จ: " + (e.message || e) + " · ตรวจ URL / รหัส และตั้งสิทธิ์เข้าถึงเป็น Anyone"; render(); }
+    },
+    dcOff: () => { localStorage.removeItem("mh_drive"); location.reload(); },
+    dcMigrate: async () => {
+      let st = {}; try { st = JSON.parse(localStorage.getItem("mh_proto_v1") || "{}"); } catch (e) {}
+      const ops = [], put = (table, rows) => rows.length && ops.push({ table, rows });
+      const cust2 = Object.entries(st.custEdit || {}).map(([id, p]) => { const c = cust(id); if (!c) return null; Object.assign(c, p); return c; }).filter(Boolean);
+      put("customers", [...(st.newCust || []), ...cust2]);
+      const bills2 = Object.entries(st.billPaid || {}).map(([no, m]) => { const b = D.bills.find((x) => x.no === no); if (!b) return null; b.paid = 1; b.pay = [{ method: m, amt: b.total }]; return b; }).filter(Boolean);
+      put("bills", [...(st.newBills || []), ...bills2]);
+      const appts2 = Object.entries(st.apptEdit || {}).map(([id, p]) => { const a = D.apptById(id); if (!a) return null; Object.assign(a, p); return a; }).filter(Boolean);
+      put("appointments", [...(st.newAppts || []), ...appts2].map((a) => { const r = { ...a }; delete r._row; return r; }));
+      const leaves2 = Object.entries(st.leaveEdit || {}).map(([id, v]) => { const l = D.leaves.find((x) => x.id === id); if (!l) return null; l.status = v; return l; }).filter(Boolean);
+      put("leaves", [...(st.newLeaves || []), ...leaves2]);
+      const stock2 = Object.entries(st.stockEdit || {}).map(([k2, p]) => { const x = D.stock.find((y) => y.br + "|" + y.code === k2); if (!x) return null; Object.assign(x, p); return x; }).filter(Boolean);
+      put("stock", [...(st.newStock || []), ...stock2].map((x) => ({ ...x, key: x.br + "|" + x.code })));
+      put("expenses", (st.expenses || []).map((e, i) => ({ id: e.id || "m" + Date.now().toString(36) + i, ...e })));
+      put("clock", (st.clock || []).map((r, i) => ({ id: r.id || "mc" + Date.now().toString(36) + i, ...r })));
+      if (!ops.length) { toast("ไม่มีข้อมูลในเครื่องให้ย้าย"); return; }
+      toast("กำลังย้ายข้อมูลขึ้น Drive…");
+      try { const j = await window.MH_PUSH(ops); if (!j.ok) throw new Error(j.error); localStorage.removeItem("mh_proto_v1"); toast(`✓ ย้ายข้อมูล ${ops.reduce((a, o) => a + o.rows.length, 0)} รายการขึ้น Drive แล้ว`); setTimeout(() => location.reload(), 1200); }
+      catch (e) { toast("ย้ายไม่สำเร็จ: " + (e.message || e)); }
+    },
     resetAsk: () => { S.modal = confirmModal("ล้างข้อมูลทดลองทั้งหมด?", "บิล คิว ลูกค้า สต็อก และค่าใช้จ่ายที่กรอกในต้นแบบนี้จะหายทั้งหมด กลับเป็นข้อมูลตั้งต้นจากระบบเดิม", "ล้างข้อมูล", "resetOk"); render(); },
     resetOk: () => window.MH_RESET(),
     logout: () => { S.modal = confirmModal("ออกจากระบบ?", "ต้องเลือกตำแหน่งเข้าสู่ระบบใหม่", "ออกจากระบบ", "logoutOk"); render(); },
@@ -1058,5 +1099,6 @@
   // ลิงก์ตรงตามตำแหน่ง เช่น index.html?role=stylist
   const qRole = new URLSearchParams(location.search).get("role");
   if (ROLES[qRole]) { S.role = qRole; S.branch = ROLES[qRole].branch; }
+  window.MH_ONSYNC = () => { const el = document.querySelector("[data-sync]"); if (el) el.textContent = { ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]; };
   render();
 })();
