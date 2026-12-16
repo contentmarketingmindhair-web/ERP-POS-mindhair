@@ -347,7 +347,7 @@
           </div>` : `
           <label class="faint" for="phone">ค้นหาลูกค้าด้วยเบอร์โทร</label>
           <div class="row"><input id="phone" class="input lg" style="flex:1" inputmode="tel" placeholder="08x-xxx-xxxx" data-input="phone"><button class="btn primary xl" data-action="findCust">ค้นหา</button></div>
-          <div class="faint mt">ค้นด้วย 4 ตัวท้ายของเบอร์ได้ · ไม่เจอ? <a href="#/pos" data-action="toast" data-msg="เปิดฟอร์มลูกค้าใหม่ (ตัวอย่าง)">+ ลงทะเบียนลูกค้าใหม่</a></div>`}
+          <div class="faint mt">ค้นด้วย 4 ตัวท้ายของเบอร์ได้ · ไม่เจอ? <a href="#/pos" data-action="newCust" data-from="pos">+ ลงทะเบียนลูกค้าใหม่</a></div>`}
         </div></div>
 
         <div class="card">
@@ -460,7 +460,7 @@
         <div class="card-b">
           <div class="row" style="margin-bottom:12px">
             <input class="input" style="flex:1;min-width:200px" placeholder="🔍 ชื่อ · รหัสลูกค้า · 4 ตัวท้ายเบอร์" value="${esc(S.custQ)}" data-input="custQ">
-            <button class="btn primary">+ ลูกค้าใหม่</button>
+            <button class="btn primary" data-action="newCust" data-from="customers">+ ลูกค้าใหม่</button>
           </div>
           <div class="seg" style="margin-bottom:12px">${filters.map(([v, t]) => `<button class="${S.custFilter === v ? "on" : ""}" data-action="custFilter" data-v="${v}">${t}</button>`).join("")}</div>
           <div class="table-wrap"><table class="table rtable">
@@ -662,6 +662,35 @@
   const confirmModal = (title, body, okLabel, onOk) => () => `<div class="modal-wrap" data-action="closeModal"><div class="modal" data-stop>
       <h3>${title}</h3><p class="muted">${body}</p>
       <div class="row end"><button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary" data-action="${onOk}">${okLabel}</button></div></div></div>`;
+  // ---------- ลงทะเบียนลูกค้าใหม่ (ช่องข้อมูลอ้างอิงจากระบบเดิม: เบอร์ ชื่อ ชื่อเล่น เบอร์สำรอง + แบบประเมินส่วนลูกค้ากรอก + PDPA) ----------
+  const NC0 = () => ({ phone: "", phone2: "", name: "", nick: "", source: "", sourceOther: "", allergy: "", allergyNote: "", member: "", note: "", pdpa: false, from: "pos", err: "" });
+  const ncOpts = (key, list) => `<div class="chips">${list.map(([v, t]) => `<button type="button" class="chip ${S.nc[key] === v ? "on" : ""}" data-action="ncPick" data-k="${key}" data-v="${v}">${t}</button>`).join("")}</div>`;
+  const ncModal = () => {
+    const n = S.nc, digits = n.phone.replace(/\D/g, "");
+    return `<div class="modal-wrap" data-action="closeModal"><div class="modal wide" data-stop>
+      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h3 style="margin:0">ลงทะเบียนลูกค้าใหม่</h3><div class="faint">ช่องที่มี * ต้องกรอก · ใช้เวลาไม่ถึง 1 นาที</div></div><button class="btn ghost" data-action="closeModal" aria-label="ปิด">✕</button></div>
+      ${n.err ? `<div class="callout bad mt">⚠️ ${n.err}</div>` : ""}
+      <div class="nc-sec">ข้อมูลติดต่อ</div>
+      <div class="grid g-2">
+        <div class="field"><label>เบอร์โทร * <span class="faint">(${digits.length}/10)</span></label><input class="input lg" inputmode="tel" maxlength="12" placeholder="08x-xxx-xxxx" value="${esc(n.phone)}" data-nc="phone"></div>
+        <div class="field"><label>ชื่อลูกค้า *</label><input class="input lg" placeholder="ชื่อ-นามสกุล หรือชื่อที่ใช้เรียก" value="${esc(n.name)}" data-nc="name"></div>
+        <div class="field"><label>ชื่อเล่น</label><input class="input" placeholder="เช่น มิ้นท์ / เจ / คุณแอน" value="${esc(n.nick)}" data-nc="nick"></div>
+        <div class="field"><label>เบอร์สำรอง</label><input class="input" inputmode="tel" placeholder="ไม่บังคับ" value="${esc(n.phone2)}" data-nc="phone2"></div>
+      </div>
+      <div class="nc-sec">รู้จักร้านจาก</div>
+      ${ncOpts("source", [["facebook", "Facebook"], ["tiktok", "TikTok"], ["line", "LINE"], ["referral", "คนรู้จักแนะนำ"], ["walkin", "Walk-in"], ["other", "อื่น ๆ"]])}
+      ${n.source === "other" ? `<input class="input mt" placeholder="ระบุช่องทาง" value="${esc(n.sourceOther)}" data-nc="sourceOther">` : ""}
+      <div class="nc-sec">ประวัติแพ้สารเคมี</div>
+      ${ncOpts("allergy", [["none", "ไม่มี"], ["yes", "เคยแพ้ (ระบุ)"]])}
+      ${n.allergy === "yes" ? `<input class="input mt" placeholder="เช่น แพ้แอมโมเนีย / แพ้ยาย้อม" value="${esc(n.allergyNote)}" data-nc="allergyNote">` : ""}
+      <div class="nc-sec">สนใจสมัคร MINDHAIR MEMBERSHIP</div>
+      ${ncOpts("member", [["no", "ไม่สนใจ"], ["yes", "สนใจ"]])}
+      <div class="field mt"><label>หมายเหตุสำหรับช่าง</label><input class="input" placeholder="เช่น ชอบช่างเปิ้ล / มา 2 คน" value="${esc(n.note)}" data-nc="note"></div>
+      <label class="check"><input type="checkbox" data-nc="pdpa" ${n.pdpa ? "checked" : ""}><span><b>ลูกค้ายินยอมให้ร้านเก็บข้อมูล (PDPA)</b><br><span class="faint">ให้ลูกค้าอ่านและติ๊กเอง ไม่ติ๊กไว้ล่วงหน้า</span></span></label>
+      <div class="row end mt"><button class="btn" data-action="closeModal">ยกเลิก</button><button class="btn primary xl" data-action="ncSave">${n.from === "pos" ? "ลงทะเบียน & เปิดบิล" : "ลงทะเบียนลูกค้า"}</button></div>
+    </div></div>`;
+  };
+
   const couponModal = () => `<div class="modal-wrap" data-action="closeModal"><div class="modal" data-stop>
       <h3>ใช้คูปอง / แลกแต้ม</h3><p class="faint">ลูกค้ามี ${cust(S.posCust).points} แต้ม</p>
       ${[["คูปอง 50 บาท", 50, 10], ["คูปอง 200 บาท", 200, 30], ["NEWMEMBER20 ลด 20%", 240, 0]].map(([n, v, p]) => `<button class="check" style="width:100%;margin-bottom:8px;background:none;text-align:left" data-action="useCoupon" data-n="${n}" data-v="${v}"><span style="flex:1"><b>${n}</b><br><span class="faint">${p ? `ใช้ ${p} แต้ม` : "โค้ดโปรโมชัน"}</span></span><b class="up">−฿${v}</b></button>`).join("")}
@@ -682,7 +711,32 @@
     pickAppt: (d) => { const a = D.appts.find((x) => x.id === d.v); S.posAppt = a.id; S.posCust = a.cust; S.posStylist = a.stylist; S.cart = []; S.pay = null; S.coupon = null; S.pdpa = false; render(); },
     walkin: () => { S.posAppt = null; S.posCust = null; S.cart = []; S.pay = null; S.coupon = null; render(); setTimeout(() => $("#phone")?.focus(), 0); },
     clearCust: () => A.walkin(),
-    findCust: () => { const v = ($("#phone")?.value || "").replace(/\D/g, ""); const c = D.customers.find((x) => x.phone.replace(/\D/g, "") === v) || (v.length >= 4 ? D.customers.find((x) => x.phone.replace(/\D/g, "").endsWith(v)) : null); if (c) { S.posCust = c.id; render(); } else toast(v.length < 10 ? "ใส่เบอร์ให้ครบ 10 หลัก หรือ 4 ตัวท้าย" : "ไม่พบลูกค้า · กด ลงทะเบียนลูกค้าใหม่"); },
+    findCust: () => {
+      const v = ($("#phone")?.value || "").replace(/\D/g, "");
+      if (v.length < 4) return toast("ใส่เบอร์ 10 หลัก หรือ 4 ตัวท้าย");
+      // เบอร์ในต้นแบบถูกปิดกลาง (081-xxx-1370) จึงเทียบ 3 ตัวหน้า + 4 ตัวท้าย
+      const hit = (x) => { const p = x.phone.replace(/[^\dx]/g, ""); return v.length === 10 ? p.startsWith(v.slice(0, 3)) && p.endsWith(v.slice(-4)) : p.endsWith(v); };
+      const c = D.customers.find(hit);
+      if (c) { S.posCust = c.id; render(); return; }
+      if (v.length === 10) { S.nc = { ...NC0(), phone: v.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3") }; S.modal = ncModal; render(); toast(`ไม่พบเบอร์ ${v} ในระบบ · ลงทะเบียนลูกค้าใหม่ได้เลย`); }
+      else toast("ไม่พบ 4 ตัวท้ายนี้ · ใส่เบอร์ให้ครบ 10 หลักเพื่อลงทะเบียนใหม่");
+    },
+    newCust: (d) => { const ph = ($("#phone")?.value || "").replace(/\D/g, ""); S.nc = { ...NC0(), from: d.from || "pos", phone: ph.length === 10 ? ph.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3") : "" }; S.modal = ncModal; render(); setTimeout(() => $(`[data-nc="${S.nc.phone ? "name" : "phone"}"]`)?.focus(), 0); },
+    ncPick: (d) => { S.nc[d.k] = S.nc[d.k] === d.v ? "" : d.v; render(); },
+    ncSave: () => {
+      const n = S.nc, digits = n.phone.replace(/\D/g, "");
+      n.err = digits.length !== 10 ? "เบอร์โทรต้องมี 10 หลัก" : !n.name.trim() ? "กรุณากรอกชื่อลูกค้า" : "";
+      if (!n.err && D.customers.some((x) => { const p = x.phone.replace(/[^\dx]/g, ""); return p.startsWith(digits.slice(0, 3)) && p.endsWith(digits.slice(-4)); })) n.err = "เบอร์นี้อาจมีในระบบแล้ว ลองค้นหาด้วย 4 ตัวท้ายก่อน";
+      if (n.err) { render(); return; }
+      const max = D.customers.reduce((m, x) => Math.max(m, parseInt(x.id.slice(1)) || 0), 0);
+      const id = "C" + String(max + 1).padStart(5, "0");
+      const name = n.name.trim().startsWith("คุณ") ? n.name.trim() : "คุณ" + n.name.trim();
+      const notes = [n.allergy === "yes" ? "แพ้: " + (n.allergyNote || "ไม่ระบุ") : "", n.note].filter(Boolean).join(" · ");
+      D.customers.unshift({ id, name: name + (n.nick ? ` (${n.nick})` : ""), phone: `${digits.slice(0, 3)}-xxx-${digits.slice(-4)}`, points: 0, bills: 0, last: "-", branch: S.branch === "ALL" ? "NGW" : S.branch, tier: "ใหม่", pdpa: n.pdpa, note: notes, spend: 0 });
+      S.modal = null;
+      if (n.from === "pos") { S.posCust = id; S.pdpa = n.pdpa; } else { S.custSel = id; S.custQ = ""; S.custFilter = "all"; S.custPage = 0; }
+      render(); toast(`✓ ลงทะเบียนแล้ว รหัส #${id.slice(1)} (ทดลอง ไม่บันทึกลงระบบจริง)`);
+    },
     cat: (d) => { S.posCat = d.v; render(); },
     add: (d) => { const it = D.serviceCats.flatMap((c) => c.items).find((x) => x.id === d.v); const ex = S.cart.find((l) => l.id === it.id); ex ? ex.qty++ : S.cart.push({ ...it, qty: 1 }); render(); },
     rm: (d) => { S.cart.splice(+d.v, 1); if (!S.cart.length) S.pay = null; render(); },
@@ -735,6 +789,8 @@
     render();
   });
   document.addEventListener("input", (e) => {
+    const nk = e.target.dataset.nc;
+    if (nk && S.nc) { if (nk === "pdpa") S.nc.pdpa = e.target.checked; else S.nc[nk] = e.target.value; if (nk === "phone") { const l = e.target.closest(".field")?.querySelector("label .faint"); if (l) l.textContent = `(${e.target.value.replace(/\D/g, "").length}/10)`; } return; }
     const k2 = e.target.dataset.input; if (!k2 || k2 === "phone") return;
     S[k2] = e.target.value; if (k2 === "histQ") S.histPage = 0; if (k2 === "custQ") { S.custPage = 0; S.custSel = null; } const pos = e.target.selectionStart; render();
     const el = document.querySelector(`[data-input="${k2}"]`); el.focus(); el.setSelectionRange(pos, pos);

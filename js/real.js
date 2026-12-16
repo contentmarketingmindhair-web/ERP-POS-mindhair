@@ -32,7 +32,7 @@
   D.oneBranch = one;
   D.custBills = (id) => byCust.get(id) || [];
   D.billsIn = () => bills.filter((b) => inBr(b.br));
-  D.custById = (id) => custMap.get(id);
+  D.custById = (id) => custMap.get(id) || D.customers.find((c) => c.id === id);
 
   const todays = () => R.appts.filter((a) => a.br === one() && a.date === R.today);
   def("appts", todays);
