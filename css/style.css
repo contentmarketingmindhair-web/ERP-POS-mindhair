@@ -444,3 +444,11 @@ a { color: inherit; }
   body.print-drawer .drawer-f, body.print-drawer .drawer-h .btn { display: none !important; }
 }
 .callout.ok { background: var(--ok-soft); color: var(--ok); }
+
+/* ดึงหน้าลงเพื่อรีเฟรช */
+.ptr { position: fixed; top: 0; left: 50%; transform: translate(-50%, -60px); opacity: 0; z-index: 200; display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line, #e5ddd2); border-radius: 999px; padding: 8px 16px 8px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.12); transition: transform .25s, opacity .25s; pointer-events: none; font-size: 14px; color: var(--ink-2, #6b6258); }
+.ptr-ico { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; background: var(--accent-soft, #f3e7d3); color: var(--accent, #a07a3c); }
+.ptr.ready .ptr-ico { background: var(--accent, #a07a3c); color: #fff; }
+.ptr.spin .ptr-ico { animation: ptrspin .8s linear infinite; }
+@keyframes ptrspin { to { transform: rotate(360deg); } }
+html, body { overscroll-behavior-y: contain; }

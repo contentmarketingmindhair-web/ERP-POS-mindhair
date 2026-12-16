@@ -184,7 +184,7 @@
     const items = navItems().slice(0, 4);
     return `<nav class="bottom-nav">${items.map((i) => {
       const b = i.badge ? i.badge() : 0;
-      return `<a href="#/${i.id}" class="${i.id === page ? "on" : ""}"><span class="ico">${i.ico}${b ? `<i>${b}</i>` : ""}</span>${i.label.replace(" (POS)", "").replace("POS ลงยอด", "POS").replace("ค่าคอมพนักงาน", "ค่าคอม").replace("ลงเวลาเข้า-ออก", "ลงเวลา").replace("คิวของฉันวันนี้", "คิวของฉัน")}</a>`;
+      return `<a href="#/${i.id}" class="${i.id === page ? "on" : ""}"><span class="ico">${i.ico}${b ? `<i>${b}</i>` : ""}</span>${i.label.replace(" (POS)", "").replace("POS ลงยอด", "POS").replace("ร้องเรียน / คำแนะนำ", "ร้องเรียน").replace("วันทำงานของช่าง", "ใครมา-หยุด").replace("ค่าคอมพนักงาน", "ค่าคอม").replace("ลงเวลาเข้า-ออก", "ลงเวลา").replace("คิวของฉันวันนี้", "คิวของฉัน")}</a>`;
     }).join("")}<a href="#" data-action="nav"><span class="ico">☰</span>เมนู</a></nav>`;
   }
 
@@ -1350,5 +1350,15 @@
   const qRole = new URLSearchParams(location.search).get("role");
   if (ROLES[qRole]) { S.role = qRole; S.branch = ROLES[qRole].branch; }
   window.MH_ONSYNC = () => { const el = document.querySelector("[data-sync]"); if (el) el.textContent = { ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]; };
+  // ---------- ดึงหน้าลงเพื่อรีเฟรช (มือถือ / iPad) ----------
+  (() => {
+    const el = document.createElement("div"); el.className = "ptr"; el.innerHTML = `<div class="ptr-ico">↻</div><div class="ptr-txt">ดึงลงเพื่อรีเฟรช</div>`; document.body.appendChild(el);
+    const TH = 80, MAX = 120; let y0 = null, d = 0, busy = false;
+    const scrolledParent = (t) => { for (let n = t; n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0) return true; return false; };
+    const set = (v) => { d = v; const k = Math.min(1, v / TH); el.style.transform = `translate(-50%, ${Math.min(v, MAX) - 60}px)`; el.style.opacity = k; el.querySelector(".ptr-ico").style.transform = `rotate(${k * 270}deg)`; el.classList.toggle("ready", v >= TH); el.querySelector(".ptr-txt").textContent = v >= TH ? "ปล่อยเพื่อรีเฟรช" : "ดึงลงเพื่อรีเฟรช"; };
+    addEventListener("touchstart", (e) => { if (busy || S.modal || S.drawer || window.scrollY > 0 || e.touches.length > 1 || scrolledParent(e.target)) { y0 = null; return; } y0 = e.touches[0].clientY; el.style.transition = "none"; }, { passive: true });
+    addEventListener("touchmove", (e) => { if (y0 === null) return; const dy = e.touches[0].clientY - y0; if (dy <= 0 || window.scrollY > 0) { set(0); return; } set(dy * 0.5); if (e.cancelable && dy > 10) e.preventDefault(); }, { passive: false });
+    addEventListener("touchend", () => { if (y0 === null) return; y0 = null; el.style.transition = ""; if (d >= TH) { busy = true; el.classList.add("spin"); el.querySelector(".ptr-txt").textContent = "กำลังรีเฟรช…"; el.style.transform = "translate(-50%, 20px)"; setTimeout(() => location.reload(), 450); } else set(0); });
+  })();
   render();
 })();
