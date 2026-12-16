@@ -89,7 +89,7 @@ a { color: inherit; }
 .topbar .spacer { flex: 1; }
 .menu-btn { display: none; }
 
-.page { padding: 24px 28px 48px; max-width: 1400px; width: 100%; }
+.page { padding: 24px 28px 48px; width: 100%; max-width: none; }
 
 /* ---------- Controls ---------- */
 .select, .input {
@@ -406,4 +406,9 @@ a { color: inherit; }
   .span-2 { grid-column: auto; }
   .branch-select { min-width: 0; width: 140px; }
   .bar-row { grid-template-columns: 100px 1fr 80px; }
+}
+/* จอกว้างมาก: ขยายคอลัมน์ข้างของ POS ตามสัดส่วน ไม่เหลือพื้นที่ว่าง */
+@media (min-width: 1600px) {
+  .pos { grid-template-columns: minmax(300px, 22%) minmax(0, 1fr) minmax(340px, 24%); }
+  .svc-opts { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 }
