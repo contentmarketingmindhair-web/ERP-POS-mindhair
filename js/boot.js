@@ -2,6 +2,9 @@
 (() => {
   const V = document.currentScript.dataset.v || "1";
   const load = (src) => new Promise((ok, err) => { const s = document.createElement("script"); s.src = `${src}?v=${V}`; s.onload = ok; s.onerror = err; document.body.appendChild(s); });
+  // ลิงก์ตั้งค่าครั้งเดียว: app.html#connect=<url>|<key> → จำไว้ในเครื่อง แล้วลบออกจากแถบที่อยู่
+  const m = location.hash.match(/^#connect=([^|]+)\|(.+)$/);
+  if (m) { localStorage.setItem("mh_drive", JSON.stringify({ url: decodeURIComponent(m[1]), key: decodeURIComponent(m[2]) })); history.replaceState(null, "", location.pathname + location.search + "#/"); }
   let cfg = null; try { cfg = JSON.parse(localStorage.getItem("mh_drive") || "null"); } catch (e) {}
   const pad = (n) => String(n).padStart(2, "0");
   function fromDrive(t) {
