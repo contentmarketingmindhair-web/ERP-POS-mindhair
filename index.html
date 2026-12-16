@@ -1,18 +1,98 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mind Hair ERP — ต้นแบบ UX/UI ใหม่</title>
-  <meta name="claude:search" content="Clickable prototype of a redesigned salon ERP and POS web app in Thai. Switch between owner, cashier and stylist views to try the dashboard, iPad-friendly checkout, per-stylist booking timeline, customers, stock, approvals and profit and loss. Warm cream and gold interface with a left sidebar menu and branch picker.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind Hair ERP — พรีวิว 3 ขนาดจอ</title>
+<meta name="claude:search" content="Device preview for the Mind Hair salon ERP and POS prototype. Switch between desktop browser, iPad and smartphone frames, or see all three side by side, and use the prototype live inside each frame. Dark studio backdrop with gold controls.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:#1f1b17;color:#efe7da;font:15px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid #3a332b}
+header b{font-size:17px;margin-right:auto}
+.seg{display:flex;background:#2e2822;border-radius:12px;padding:4px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:none;color:#cfc4b4;padding:8px 14px;border-radius:9px;font:inherit;cursor:pointer;min-height:40px}
+.seg button.on{background:#a07a35;color:#fff;font-weight:600}
+button:focus-visible,select:focus-visible{outline:2px solid #c9a464;outline-offset:2px}
+select{background:#2e2822;color:#efe7da;border:1px solid #3a332b;border-radius:10px;padding:8px 10px;font:inherit;min-height:40px}
+#stage{flex:1;min-height:0;display:flex;gap:28px;align-items:center;justify-content:center;padding:20px;overflow:hidden}
+.dev{display:flex;flex-direction:column;align-items:center;gap:10px;height:100%;justify-content:center}
+.dev small{color:#9a8f80}
+.frame{background:#0d0b09;box-shadow:0 20px 60px rgba(0,0,0,.5);position:relative;overflow:hidden;flex:none}
+.frame.desktop{border-radius:12px;padding:28px 8px 8px}
+.frame.desktop::before{content:"";position:absolute;top:10px;left:14px;width:42px;height:10px;background:radial-gradient(circle,#e0625a 4px,transparent 5px) 0 0/14px 10px repeat-x}
+.frame.ipad{border-radius:36px;padding:22px}
+.frame.phone{border-radius:44px;padding:14px}
+.frame .screen{overflow:hidden;background:#fff;border-radius:6px}
+.frame.ipad .screen{border-radius:16px}
+.frame.phone .screen{border-radius:32px}
+iframe{border:0;display:block;transform-origin:0 0;background:#f6f2eb}
+footer{padding:8px 20px;color:#9a8f80;font-size:13px;text-align:center}
+footer a{color:#c9a464}
+</style>
 </head>
 <body>
-  <div id="app"></div>
-  <script src="js/data.js"></script>
-  <script src="js/app.js"></script>
+<header>
+  <b>Mind Hair ERP · พรีวิว 3 ขนาดจอ</b>
+  <div class="seg" id="devs"></div>
+  <select id="page" aria-label="เลือกหน้า"></select>
+</header>
+<div id="stage"></div>
+<footer>ทุกจอกดใช้งานได้จริง · ข้อมูลเป็นตัวอย่าง · <a href="app.html">เปิดต้นแบบเต็มจอ</a></footer>
+<script>
+{
+  const DEV = {
+    desktop: { name: "คอม", w: 1440, h: 900, note: "เบราว์เซอร์ 1440×900" },
+    ipad: { name: "iPad", w: 820, h: 1180, note: "iPad Air แนวตั้ง 820×1180" },
+    ipadL: { name: "iPad แนวนอน", w: 1180, h: 820, note: "iPad Air แนวนอน 1180×820" },
+    phone: { name: "มือถือ", w: 390, h: 844, note: "iPhone 390×844" },
+  };
+  const MODES = [["all", "ดูพร้อมกัน 3 จอ"], ["desktop", "คอม"], ["ipad", "iPad"], ["ipadL", "iPad แนวนอน"], ["phone", "มือถือ"]];
+  const PAGES = [
+    ["?role=owner#/dashboard", "เจ้าของ · ภาพรวม"], ["?role=cashier#/pos", "แคชเชียร์ · เปิดบิล (POS)"], ["?role=owner#/booking", "เจ้าของ · จองคิว"],
+    ["?role=owner#/customers", "เจ้าของ · ลูกค้า"], ["?role=owner#/stock", "เจ้าของ · สต็อก"], ["?role=owner#/approvals", "เจ้าของ · รออนุมัติ"],
+    ["?role=owner#/finance", "เจ้าของ · กำไร-ขาดทุน"], ["?role=stylist#/clock", "ช่าง · ลงเวลา"], ["?role=stylist#/mycomm", "ช่าง · คอมของฉัน"],
+  ];
+  let mode = "all", page = PAGES[1][0];
+  const $ = (s) => document.querySelector(s);
+  $("#page").innerHTML = PAGES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  $("#page").value = page;
+
+  const PADS = { desktop: [28, 8], ipad: [22, 22], ipadL: [22, 22], phone: [14, 14] };
+  const list = () => (mode === "all" ? ["desktop", "ipad", "phone"] : [mode]);
+  // สร้างกรอบใหม่เฉพาะตอนเปลี่ยนจอหรือหน้า ตอนปรับขนาดหน้าต่างแค่ย่อ/ขยาย (iframe ไม่โหลดใหม่)
+  function build() {
+    $("#devs").innerHTML = MODES.map(([v, t]) => `<button class="${v === mode ? "on" : ""}" data-v="${v}">${t}</button>`).join("");
+    $("#stage").innerHTML = list().map((k) => {
+      const d = DEV[k];
+      return `<div class="dev"><div class="frame ${k.startsWith("ipad") ? "ipad" : k}" data-k="${k}">
+        <div class="screen"><iframe title="${d.note}" src="app.html${page}" style="width:${d.w}px;height:${d.h}px"></iframe></div>
+      </div><small>${d.note}</small></div>`;
+    }).join("");
+    fit();
+  }
+  function fit() {
+    const st = $("#stage"), L = list();
+    const W = st.clientWidth - 40 - (L.length - 1) * 28, H = st.clientHeight - 40;
+    const total = L.reduce((a, k) => a + DEV[k].w + PADS[k][1] * 2, 0);
+    let s = Math.min(1, W / total);
+    for (const k of L) s = Math.min(s, (H - 30) / (DEV[k].h + PADS[k][0] + PADS[k][1]));
+    for (const f of st.querySelectorAll(".frame")) {
+      const k = f.dataset.k, d = DEV[k], [t, x] = PADS[k];
+      f.style.padding = `${t * s}px ${x * s}px ${x * s}px`;
+      const sc = f.querySelector(".screen"); sc.style.width = d.w * s + "px"; sc.style.height = d.h * s + "px";
+      f.querySelector("iframe").style.transform = `scale(${s})`;
+    }
+  }
+  $("#devs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { mode = b.dataset.v; build(); } });
+  $("#page").addEventListener("change", (e) => { page = e.target.value; build(); });
+  let last = "";
+  const ro = new ResizeObserver(() => { const st = $("#stage"), key = st.clientWidth + "x" + st.clientHeight; if (key !== last) { last = key; fit(); } });
+  ro.observe($("#stage"));
+  build();
+}
+</script>
 </body>
 </html>

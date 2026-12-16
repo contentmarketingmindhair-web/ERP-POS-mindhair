@@ -86,6 +86,7 @@
           </header>
           <main class="page">${PAGES[page]()}</main>
         </div>
+        ${bottomNav(page)}
       </div>
       ${S.drawer ? S.drawer() : ""}
       ${S.modal ? S.modal() : ""}`;
@@ -110,6 +111,15 @@
         <button class="nav-item" title="ออกจากระบบ"><span class="ico">↩</span><span class="lbl">ออกจากระบบ</span></button>
       </div>
     </aside>`;
+  }
+
+  // แถบเมนูล่างสำหรับมือถือ: 4 เมนูหลักของตำแหน่ง + ปุ่มเมนูทั้งหมด
+  function bottomNav(page) {
+    const items = NAV.flatMap((g) => g.items).filter((i) => i.roles.includes(S.role)).slice(0, 4);
+    return `<nav class="bottom-nav">${items.map((i) => {
+      const b = i.badge ? i.badge() : 0;
+      return `<a href="#/${i.id}" class="${i.id === page ? "on" : ""}"><span class="ico">${i.ico}${b ? `<i>${b}</i>` : ""}</span>${i.label.replace(" (POS)", "").replace("ลูกค้า & แต้ม", "ลูกค้า").replace("ลงเวลาเข้า-ออก", "ลงเวลา").replace("คิวของฉันวันนี้", "คิวของฉัน")}</a>`;
+    }).join("")}<a href="#" data-action="nav"><span class="ico">☰</span>เมนู</a></nav>`;
   }
 
   function branchPicker() {
@@ -169,7 +179,7 @@
         <div class="card"><div class="card-h"><h2>ช่องทางชำระเงิน</h2></div><div class="card-b">${bars(D.byPay)}</div></div>
         <div class="card"><div class="card-h"><h2>ประเภทบริการ</h2></div><div class="card-b">${bars(D.bySvc)}</div></div>
         <div class="card"><div class="card-h"><h2>ช่างยอดสูงสุด 5 อันดับ</h2></div>
-          <div class="card-b"><table class="table"><thead><tr><th>#</th><th>ช่าง</th><th>สาขา</th><th class="r">ยอดขาย</th></tr></thead><tbody>
+          <div class="card-b"><table class="table rtable"><thead><tr><th>#</th><th>ช่าง</th><th>สาขา</th><th class="r">ยอดขาย</th></tr></thead><tbody>
             ${D.topStylists.map((s, i) => `<tr><td>${i + 1}</td><td>${s.name}</td><td>${s.branch}</td><td class="r num">฿${baht(s.v)}</td></tr>`).join("")}
           </tbody></table></div></div>
       </div>
@@ -327,7 +337,7 @@
     const rows = D.customers.filter((c) => (S.custFilter === "all" || c.tier === S.custFilter) && (!q || c.name.includes(q) || c.phone.replace(/-/g, "").includes(q.replace(/-/g, ""))));
     const c = cust(S.custSel);
     return `
-    <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
+    <div class="split">
       <div class="card">
         <div class="card-b">
           <div class="row" style="margin-bottom:12px">
@@ -335,14 +345,14 @@
             <button class="btn primary">+ ลูกค้าใหม่</button>
           </div>
           <div class="seg" style="margin-bottom:12px">${filters.map(([v, t]) => `<button class="${S.custFilter === v ? "on" : ""}" data-action="custFilter" data-v="${v}">${t}</button>`).join("")}</div>
-          <div class="table-wrap"><table class="table">
+          <div class="table-wrap"><table class="table rtable">
             <thead><tr><th>ลูกค้า</th><th>กลุ่ม</th><th class="r">แต้ม</th><th class="r">มาแล้ว</th><th>มาล่าสุด</th></tr></thead>
             <tbody>${rows.map((r) => `<tr class="click ${r.id === S.custSel ? "sel" : ""}" data-action="custSel" data-v="${r.id}"><td><b>${r.name}</b><div class="faint">${r.phone.slice(0, 3)}-xxx-${r.phone.slice(-4)} · ${r.branch}</div></td><td>${pill([r.tier, r.tier === "VIP" ? "warn" : r.tier === "ใหม่" ? "info" : r.tier === "หายไปนาน" ? "bad" : "muted"])}</td><td class="r num">${r.points}</td><td class="r num">${r.bills} ครั้ง</td><td class="num">${r.last}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty">ไม่พบลูกค้า</div></td></tr>`}</tbody>
           </table></div>
           <div class="row" style="justify-content:space-between;margin-top:12px"><span class="faint">แสดง ${rows.length} จาก 2,651 คน</span><div class="row"><button class="btn sm">‹ ก่อนหน้า</button><button class="btn sm">ถัดไป ›</button></div></div>
         </div>
       </div>
-      ${c ? `<div class="card" style="align-self:start;position:sticky;top:84px">
+      ${c ? `<div class="card cust-detail">
         <div class="card-b">
           <div class="row"><div class="avatar" style="width:56px;height:56px;font-size:22px">${c.name.replace("คุณ", "").slice(0, 1)}</div>
             <div style="flex:1"><b style="font-size:20px">${c.name}</b><div class="faint">${c.id} · ${c.phone}</div></div>
@@ -354,7 +364,7 @@
           </div>
           ${c.note ? `<div class="callout warn mt">📌 ${esc(c.note)}</div>` : ""}
           <div class="tabs mt"><button class="on">ประวัติ</button><button>แบบประเมินผม</button><button>คูปอง / แต้ม</button></div>
-          <table class="table"><tbody>
+          <table class="table rtable"><tbody>
             <tr><td><b>ทำสี ผมยาว</b><div class="faint">15/11/69 · งามวงศ์วาน · ช่างเปิ้ล</div></td><td class="r num">฿2,200</td></tr>
             <tr><td><b>ทรีทเมนต์ฟื้นฟู</b><div class="faint">20/09/69 · งามวงศ์วาน · ช่างลิน</div></td><td class="r num">฿500</td></tr>
             <tr><td><b>ยืดโคนดัดปลาย</b><div class="faint">02/08/69 · เซ็นทรัลรามอินทรา · ช่างแอนนา</div></td><td class="r num">฿3,500</td></tr>
@@ -387,7 +397,7 @@
           <button class="btn">📋 นับสต็อก</button><button class="btn">+ เพิ่มสินค้า</button>
           ${S.stockFilter === "low" ? `<button class="btn primary" data-action="toast" data-msg="สร้างใบสั่งซื้อ ${low} รายการแล้ว (ตัวอย่าง)">🛒 สร้างใบสั่งซื้อทั้งหมด</button>` : ""}
         </div>
-        <div class="table-wrap"><table class="table">
+        <div class="table-wrap"><table class="table rtable">
           <thead><tr><th>รหัส</th><th>สินค้า</th><th>ประเภท</th><th>สถานะ</th><th class="r">คงเหลือ</th><th class="r">ขั้นต่ำ–สูงสุด</th><th class="r">ควรสั่ง</th><th></th></tr></thead>
           <tbody>${rows.map((s) => {
             const need = s.qty < s.min ? s.max - s.qty : 0;
@@ -420,7 +430,7 @@
             ${l.status === "pending" ? `<div class="row"><button class="btn danger-text" data-action="leave" data-v="${l.id}" data-s="rejected">ไม่อนุมัติ</button><button class="btn ok" data-action="leave" data-v="${l.id}" data-s="approved">✓ อนุมัติ</button></div>` : ""}
           </div></div>`).join("") || `<div class="card"><div class="empty"><div class="big">🎉</div>ไม่มีคำร้องค้าง</div></div>`}</div>` : `
         <div class="card"><div class="card-h"><h3>งวด 26 พ.ย. – 25 ธ.ค. 69 · สาขางามวงศ์วาน</h3><div class="right">${pill(["รอ HR อนุมัติ", "warn"])}</div></div>
-        <div class="card-b"><div class="table-wrap"><table class="table">
+        <div class="card-b"><div class="table-wrap"><table class="table rtable">
           <thead><tr><th>พนักงาน</th><th class="r">เงินเดือน</th><th class="r">ค่าคอม</th><th class="r">หักมาสาย</th><th class="r">รับสุทธิ</th></tr></thead>
           <tbody>${D.payroll.map((p) => `<tr><td>${p.name}</td><td class="r num">${baht(p.base)}</td><td class="r num">${baht(p.comm)}</td><td class="r num ${p.late ? "down" : "faint"}">${p.late ? "−" + baht(p.late) : "—"}</td><td class="r num"><b>${baht(p.net)}</b></td></tr>`).join("")}
           <tr><td><b>รวม</b></td><td class="r num">${baht(D.payroll.reduce((a, b) => a + b.base, 0))}</td><td class="r num">${baht(D.payroll.reduce((a, b) => a + b.comm, 0))}</td><td class="r num down">−${baht(D.payroll.reduce((a, b) => a + b.late, 0))}</td><td class="r num"><b>${baht(D.payroll.reduce((a, b) => a + b.net, 0))}</b></td></tr></tbody>
@@ -445,7 +455,7 @@
         <div class="card kpi"><div class="label">กำไรสุทธิ</div><div class="value num up">฿${baht(T.profit)}</div><div class="faint">${Math.round((T.profit / T.rev) * 100)}% ของรายได้</div></div>
       </div>
       <div class="callout warn mt">⚠️ ค่าเช่าและค่าใช้จ่ายอื่นของสาขา BCW, TTP, TBK, BCO, FPR, CTC, CTN ยังไม่ได้กรอก จึงยังไม่แสดงในตาราง</div>
-      <div class="card mt"><div class="card-b table-wrap"><table class="table">
+      <div class="card mt"><div class="card-b table-wrap"><table class="table rtable">
         <thead><tr><th>สาขา</th><th class="r">รายได้</th><th class="r">ค่าคอม</th><th class="r">เงินเดือน</th><th class="r">สินค้าที่ใช้</th><th class="r">ค่าเช่า</th><th class="r">อื่น ๆ</th><th class="r">กำไร</th><th class="r">%</th></tr></thead>
         <tbody>${rows.map((r) => `<tr><td><b>${r.branch}</b></td><td class="r num">${baht(r.rev)}</td><td class="r num faint">${baht(r.comm)}</td><td class="r num faint">${baht(r.salary)}</td><td class="r num faint">${baht(r.product)}</td><td class="r num faint">${baht(r.rent)}</td><td class="r num faint">${baht(r.other)}</td><td class="r num"><b class="${r.profit >= 0 ? "up" : "down"}">${baht(r.profit)}</b></td><td class="r num">${Math.round((r.profit / r.rev) * 100)}%</td></tr>`).join("")}</tbody>
       </table></div></div>
@@ -479,7 +489,7 @@
       <div class="card kpi"><div class="label">งวดนี้ (26 พ.ย. – วันนี้)</div><div class="value num">฿38,367</div><div class="delta up">▲ 8% จากงวดก่อน</div></div>
       <div class="card kpi"><div class="label">คาดว่าได้รับสุทธิ</div><div class="value num">฿53,367</div><div class="faint">รวมเงินเดือน · ไม่มีหักสาย</div></div>
     </div>
-    <div class="card mt"><div class="card-h"><h3>คอมรายบิล</h3><span class="hint">ตรวจสอบย้อนหลังได้ทุกบิล</span></div><div class="card-b table-wrap"><table class="table">
+    <div class="card mt"><div class="card-h"><h3>คอมรายบิล</h3><span class="hint">ตรวจสอบย้อนหลังได้ทุกบิล</span></div><div class="card-b table-wrap"><table class="table rtable">
       <thead><tr><th>วันที่</th><th>ลูกค้า</th><th>บริการ</th><th>บทบาท</th><th class="r">ยอดบิล</th><th class="r">คอม</th></tr></thead>
       <tbody>
         <tr><td>16/12 10:30</td><td>คุณอุ๋ม</td><td>ทำสี</td><td>ช่างหลัก</td><td class="r num">1,200</td><td class="r num"><b>180</b></td></tr>
@@ -597,6 +607,14 @@
     if (e.key === "Escape" && (S.drawer || S.modal)) { S.drawer = null; S.modal = null; render(); }
   });
   window.addEventListener("hashchange", () => { $("#shell")?.classList.remove("nav-open"); render(); window.scrollTo(0, 0); });
+  // มือถือ: ตารางแสดงเป็นการ์ด ใส่ชื่อคอลัมน์ให้แต่ละช่อง
+  new MutationObserver(() => {
+    for (const c of document.querySelectorAll(".rtable td:not([data-l])")) {
+      let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan;
+      const th = c.closest("table").tHead?.rows[0]?.cells[i];
+      c.dataset.l = th ? th.textContent : "";
+    }
+  }).observe(document.body, { childList: true, subtree: true });
   // ลิงก์ตรงตามตำแหน่ง เช่น index.html?role=stylist
   const qRole = new URLSearchParams(location.search).get("role");
   if (ROLES[qRole]) { S.role = qRole; S.branch = ROLES[qRole].branch; }

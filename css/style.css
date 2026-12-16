@@ -313,6 +313,12 @@ a { color: inherit; }
   .app.compact .sidebar-foot { width: 100%; }
 }
 
+/* ---------- Responsive helpers ---------- */
+.grid > *, .pos > *, .split > *, .stack > * { min-width: 0; }
+.split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.cust-detail { position: sticky; top: 84px; }
+.bottom-nav { display: none; }
+
 /* ---------- Responsive (iPad portrait & phone) ---------- */
 /* iPad: คิววันนี้กลายเป็นแถบเลื่อนแนวนอนด้านบน ฟอร์มบิลอยู่ในหน้าจอแรกเสมอ */
 @media (max-width: 1180px) {
@@ -336,10 +342,53 @@ a { color: inherit; }
   .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g-3 { grid-template-columns: 1fr 1fr; }
 }
+@media (max-width: 900px) {
+  .split { grid-template-columns: 1fr; }
+  .cust-detail { position: static; }
+}
 @media (max-width: 640px) {
-  .page { padding: 16px; }
-  .topbar { padding: 10px 16px; }
-  .g-2, .g-3, .g-4 { grid-template-columns: 1fr; }
+  .page { padding: 14px 14px 96px; }
+  .topbar { padding: 10px 14px; gap: 8px; }
+  .topbar h1 { font-size: 18px; line-height: 1.2; }
+  .menu-btn { display: none; }
+  .demo-bar { padding: 6px 14px; font-size: 12px; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+  .demo-bar span { display: none; }
+  .g-2, .g-3 { grid-template-columns: 1fr; }
+  .g-4 { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi { padding: 14px; }
+  .kpi .value { font-size: 22px; }
+  .card-h { padding: 14px 14px 0; flex-wrap: wrap; }
+  .card-b { padding: 14px; }
+  .seg { width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .seg button { flex: 1 0 auto; padding: 8px 10px; white-space: nowrap; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .tabs button { white-space: nowrap; }
+  .chart { gap: 6px; height: 170px; }
+  .chart .colbar span { font-size: 10px; }
+  .pos-queue .queue-item { min-width: 210px; }
+  .svc-grid { grid-template-columns: 1fr 1fr; }
+  .clock .time { font-size: 48px; }
+
+  /* ตารางเป็นการ์ด */
+  .rtable { font-size: 14px; }
+  .rtable thead { display: none; }
+  .rtable tr { display: grid; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .rtable td { display: flow-root; border: 0; padding: 3px 0 3px 7.5em; text-align: left !important; }
+  .rtable td::before { content: attr(data-l); float: left; width: 7em; margin-left: -7.5em; color: var(--ink-3); font-size: 13px; }
+  .rtable td:empty, .rtable td[data-l=""]::before { display: none; }
+  .rtable td[data-l=""] { padding-left: 0; }
+
+  /* แถบเมนูล่าง */
+  .bottom-nav {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+    background: var(--surface); border-top: 1px solid var(--line);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  .bottom-nav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--ink-3); text-decoration: none; padding: 4px 2px; border-radius: 10px; }
+  .bottom-nav a.on { color: var(--ink); font-weight: 600; background: var(--gold-soft); }
+  .bottom-nav .ico { font-size: 20px; position: relative; }
+  .bottom-nav i { position: absolute; top: -4px; right: -12px; background: var(--bad); color: #fff; font-style: normal; font-size: 10px; border-radius: 999px; padding: 0 5px; line-height: 16px; }
+  .toast { bottom: 90px; }
   .span-2 { grid-column: auto; }
   .branch-select { min-width: 0; width: 140px; }
   .bar-row { grid-template-columns: 100px 1fr 80px; }
