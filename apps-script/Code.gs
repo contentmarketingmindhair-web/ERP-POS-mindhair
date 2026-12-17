@@ -53,6 +53,22 @@ function read_(name) {
   });
 }
 
+// ช่าง/ผู้ช่วย: ลงทะเบียนลูกค้า walk-in ใหม่ได้ (เบอร์ห้ามซ้ำ) · ลูกค้าเดิมอัปเดตได้แค่แต้ม/จำนวนครั้ง/มาล่าสุด/PDPA ห้ามแก้ชื่อเบอร์
+const STAFF_CUST_FIELDS = ['id', 'points', 'bills', 'last', 'pdpa'];
+function staffCust_(rows, me) {
+  const cur = read_('customers'), ids = {}, phones = {};
+  const dig = (x) => String(x || '').replace(/\D/g, '');
+  cur.forEach(c => { ids[String(c.id)] = 1; if (dig(c.phone).length >= 9) phones[dig(c.phone)] = 1; });
+  return rows.map(r => {
+    if (ids[String(r.id)]) { const o = {}; STAFF_CUST_FIELDS.forEach(k => { if (k in r) o[k] = r[k]; }); return o; }
+    const ph = dig(r.phone);
+    if (ph.length < 9) throw new Error('กรุณาใส่เบอร์โทรลูกค้าให้ครบ');
+    if (phones[ph]) throw new Error('เบอร์นี้มีในระบบแล้ว ค้นด้วย 4 ตัวท้ายแทนการลงทะเบียนใหม่');
+    phones[ph] = 1; ids[String(r.id)] = 1;
+    return Object.assign({}, r, { createdBy: me.user, createdRole: me.role, created: r.created || new Date().toISOString() });
+  });
+}
+
 function upsert_(name, rows) {
   const t = TABLES[name]; if (!t) throw new Error('unknown table ' + name);
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
@@ -141,13 +157,18 @@ function handle_(b) {
     return { ok: true, data: data, me: pub_(me) };
   }
   if (a === 'save') {
-    const res = {};
+    const res = {}, errors = [];
     (b.ops || []).forEach(op => {
       if (PRIVATE.indexOf(op.table) >= 0) throw new Error('ไม่มีสิทธิ์');
-      if (op.table === 'customers' && MASK_ROLES.indexOf(me.role) >= 0) throw new Error('ไม่มีสิทธิ์แก้ข้อมูลลูกค้า');
-      res[op.table] = upsert_(op.table, op.rows || []);
+      let rows = op.rows || [];
+      if (op.table === 'customers' && MASK_ROLES.indexOf(me.role) >= 0) {
+        // ตรวจทีละแถว: แถวที่ผิด (เช่นเบอร์ซ้ำ) ไม่ทำให้บิลหรือข้อมูลอื่นในรอบเดียวกันหาย
+        rows = rows.map(r => { try { return staffCust_([r], me)[0]; } catch (e) { errors.push(String(e.message || e)); return null; } }).filter(Boolean);
+        if (!rows.length) return;
+      }
+      res[op.table] = upsert_(op.table, rows);
     });
-    return { ok: true, result: res };
+    return { ok: true, result: res, errors: errors };
   }
   if (a === 'userSave') {
     if (!admin) throw new Error('เฉพาะ HR / เจ้าของ');

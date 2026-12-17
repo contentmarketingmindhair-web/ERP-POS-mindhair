@@ -1359,14 +1359,15 @@
       n.err = digits.length !== 10 ? "เบอร์โทรต้องมี 10 หลัก" : !n.name.trim() ? "กรุณากรอกชื่อลูกค้า" : "";
       if (!n.err && D.customers.some((x) => { const p = x.phone.replace(/[^\dx]/g, ""); return p.startsWith(digits.slice(0, 3)) && p.endsWith(digits.slice(-4)); })) n.err = "เบอร์นี้อาจมีในระบบแล้ว ลองค้นหาด้วย 4 ตัวท้ายก่อน";
       if (n.err) { render(); return; }
-      const max = D.customers.reduce((m, x) => Math.max(m, parseInt(x.id.slice(1)) || 0), 0);
-      const id = "C" + String(max + 1).padStart(5, "0");
+      const id = "W" + Date.now().toString(36).toUpperCase(); // ไม่ชนกันแม้หลายเครื่องลงพร้อมกัน
       const name = n.name.trim().startsWith("คุณ") ? n.name.trim() : "คุณ" + n.name.trim();
       const notes = [n.allergy === "yes" ? "แพ้: " + (n.allergyNote || "ไม่ระบุ") : "", n.note].filter(Boolean).join(" · ");
-      D.customers.unshift({ id, name: name + (n.nick ? ` (${n.nick})` : ""), phone: `${digits.slice(0, 3)}-xxx-${digits.slice(-4)}`, points: 0, bills: 0, last: "-", branch: S.branch === "ALL" ? "NGW" : S.branch, tier: "ใหม่", pdpa: n.pdpa, note: notes, spend: 0 });
+      const live = !!(window.MH_DRIVE && window.MH_DRIVE.token);
+      const row = { id, name: name + (n.nick ? ` (${n.nick})` : ""), phone: live ? `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}` : `${digits.slice(0, 3)}-xxx-${digits.slice(-4)}`, points: 0, bills: 0, last: "-", branch: S.branch === "ALL" ? D.oneBranch() : S.branch, tier: "ใหม่", pdpa: n.pdpa, note: notes, spend: 0, source: n.source || "", gender: n.gender || "", birthday: n.birthday || "", createdBy: myName() };
+      if (D.addCust) D.addCust(row); else D.customers.unshift(row);
       S.modal = null;
       if (n.from === "pos") { S.posCust = id; S.pdpa = n.pdpa; } else { S.custSel = id; S.custQ = ""; S.custFilter = "all"; S.custPage = 0; }
-      render(); toast(`✓ ลงทะเบียนแล้ว รหัส #${id.slice(1)} (ทดลอง ไม่บันทึกลงระบบจริง)`);
+      render(); toast(`✓ ลงทะเบียนแล้ว รหัส #${id.slice(1)}${live ? "" : " (โหมดตัวอย่าง เก็บในเครื่องนี้)"}`);
     },
     cat: (d) => { S.posCat = d.v; render(); },
     add: (d) => { const it = D.serviceCats.flatMap((c) => c.items).find((x) => x.id === d.v); const ex = S.cart.find((l) => l.id === it.id); ex ? ex.qty++ : S.cart.push({ ...it, qty: 1 }); render(); },
@@ -1472,5 +1473,6 @@
     addEventListener("touchmove", (e) => { if (y0 === null) return; const dy = e.touches[0].clientY - y0; if (dy <= 0 || window.scrollY > 0) { set(0); return; } set(dy * 0.5); if (e.cancelable && dy > 10) e.preventDefault(); }, { passive: false });
     addEventListener("touchend", () => { if (y0 === null) return; y0 = null; el.style.transition = ""; if (d >= TH) { busy = true; el.classList.add("spin"); el.querySelector(".ptr-txt").textContent = "กำลังรีเฟรช…"; el.style.transform = "translate(-50%, 20px)"; setTimeout(() => location.reload(), 450); } else set(0); });
   })();
+  window.MH_NOTIFY = (m) => toast("⚠️ " + m);
   render();
 })();

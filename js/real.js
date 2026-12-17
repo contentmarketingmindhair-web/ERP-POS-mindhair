@@ -28,6 +28,7 @@
     try {
       const r = await fetch(window.MH_DRIVE.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "save", token: window.MH_DRIVE.token, ops }) });
       const j = await r.json(); if (j.auth) { window.MH_LOGOUT && window.MH_LOGOUT(); return; } if (!j.ok) throw new Error(j.error || "save failed");
+      if (j.errors && j.errors.length) j.errors.forEach((m) => window.MH_NOTIFY && window.MH_NOTIFY(m)); // ข้อผิดพลาดจากการตรวจข้อมูล ไม่ลองซ้ำ
       window.MH_SYNC_STATE = "ok";
     } catch (e) {
       console.warn(e); window.MH_SYNC_STATE = "error";
