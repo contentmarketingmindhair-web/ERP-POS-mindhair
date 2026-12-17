@@ -6,7 +6,10 @@
   const k = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "k" : String(n));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const WALK = { id: null, name: "ลูกค้า Walk-in", phone: "-", points: 0, bills: 0, tier: "ทั่วไป", pdpa: true, note: "" };
-  const cust = (id) => (id ? (D.custById ? D.custById(id) : D.customers.find((c) => c.id === id)) : undefined);
+  const cust0 = (id) => (id ? (D.custById ? D.custById(id) : D.customers.find((c) => c.id === id)) : undefined);
+  // ผู้ทดสอบที่ดูในมุมช่าง/ผู้ช่วย เห็นชื่อ/เบอร์ลูกค้าแบบปิดบางส่วนเหมือนช่างจริง
+  const maskC = (c) => { const n = String(c.name || ""), m = n.match(/^(คุณ)?(.)/), d = String(c.phone || "").replace(/\D/g, ""); return { ...c, name: m ? (m[1] || "คุณ") + m[2] + "***" : n, phone: d.length >= 7 ? d.slice(0, 3) + "-xxx-" + d.slice(-4) : c.phone }; };
+  const cust = (id) => { const c = cust0(id); return c && window.MH_USER && window.MH_USER.role === "tester" && ["stylist", "assistant"].includes(S.role) ? maskC(c) : c; };
   const custOr = (id) => cust(id) || WALK;
   const sty = (id) => D.stylists.find((s) => s.id === id) || { id, nick: id || "-", level: "" };
   const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -42,6 +45,7 @@
     admin: { name: "แอดมิน", who: "แอดมิน", branch: "ALL", all: true },
     stylist: { name: "ช่าง", who: "ช่าง (ตัวอย่าง)", branch: "NGW", staff: "ช่าง" },
     assistant: { name: "ผู้ช่วยช่าง", who: "ผู้ช่วย (ตัวอย่าง)", branch: "NGW", staff: "ผู้ช่วย" },
+    tester: { name: "ทดสอบ (ดูทุกตำแหน่ง)", who: "ผู้ทดสอบ", branch: "ALL", all: true },
   };
   const isStaff = () => !!ROLES[S.role].staff;
   const NAV = [
@@ -97,7 +101,7 @@
   const EDIT_DEFAULT = { services: [...TOP, "account"], commission: [...TOP, "account"], feedback: [...TOP, "admin"] };
   const PERM_LOCK = ["owner", "hr"]; // กำหนดสิทธิ์ได้
   const perms = () => D.getSet("perms2", PERM_DEFAULT);
-  const can = (page, role = S.role) => page === "perms" || page === "users" ? PERM_LOCK.includes(role) : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
+  const can = (page, role = S.role) => role === "tester" ? true : page === "perms" || page === "users" ? PERM_LOCK.includes(role) : (perms()[page] || PERM_DEFAULT[page] || []).includes(role);
   const canEdit = (page, role = S.role) => (D.getSet("permsEdit2", EDIT_DEFAULT)[page] || []).includes(role);
   const navItems = () => NAV.flatMap((g) => g.items).filter((i) => can(i.id));
   const TITLES = {
@@ -105,7 +109,7 @@
     approvals: "คำร้องลา", finance: "การเงิน (กำไร-ขาดทุน)", clock: "ลงเวลาเข้า-ออก", mycomm: "คอมของฉัน", myqueue: "คิวของฉันวันนี้", leave: "ลางาน",
     services: "บริการ & ราคา", feedback: "ร้องเรียน / คำแนะนำจากลูกค้า", team: "วันทำงานของช่าง · ใครมา ใครหยุด", commission: "ค่าคอมพนักงาน", perms: "สิทธิ์การใช้งานตามตำแหน่ง", users: "บัญชีผู้ใช้ & ตำแหน่ง",
   };
-  const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", manager: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos" };
+  const HOME_PREF = { owner: "dashboard", exec: "dashboard", hr: "approvals", account: "dashboard", manager: "dashboard", central: "pos", admin: "customers", stylist: "pos", assistant: "pos", tester: "dashboard" };
   const HOME = new Proxy({}, { get: (_, r) => (can(HOME_PREF[r], r) ? HOME_PREF[r] : (NAV.flatMap((g) => g.items).find((i) => can(i.id, r)) || { id: "clock" }).id) });
 
   // ---------- state ----------
@@ -141,7 +145,7 @@
       <div class="app ${page === "pos" ? "compact" : ""}" id="shell">
         ${sidebar(page)}
         <div class="main">
-          <div class="demo-bar">${window.MH_USER ? `👤 <b>${esc(window.MH_USER.name || window.MH_USER.user)}</b> · ${ROLES[S.role].name}${window.MH_USER.branch && window.MH_USER.branch !== "ALL" ? " · สาขา" + brName(window.MH_USER.branch) : ""}` : `🔍 โหมดตัวอย่าง · ดูในมุมของตำแหน่ง
+          <div class="demo-bar">${window.MH_USER && window.MH_USER.role === "tester" ? `🧪 <b>${esc(window.MH_USER.name || window.MH_USER.user)}</b> · ทดสอบ · ดูในมุมของ <select data-change="role">${Object.entries(ROLES).map(([r, v]) => `<option value="${r}" ${r === S.role ? "selected" : ""}>${v.name}</option>`).join("")}</select>` : window.MH_USER ? `👤 <b>${esc(window.MH_USER.name || window.MH_USER.user)}</b> · ${ROLES[S.role].name}${window.MH_USER.branch && window.MH_USER.branch !== "ALL" ? " · สาขา" + brName(window.MH_USER.branch) : ""}` : `🔍 โหมดตัวอย่าง · ดูในมุมของตำแหน่ง
             <select data-change="role">${Object.entries(ROLES).map(([r, v]) => `<option value="${r}" ${r === S.role ? "selected" : ""}>${v.name}</option>`).join("")}</select>`}
             <span style="opacity:.8">${window.MH_DRIVE ? `☁️ ฐานข้อมูล Google Drive · <b data-sync>${{ ok: "บันทึกแล้ว", saving: "กำลังบันทึก…", error: "⚠️ บันทึกไม่สำเร็จ กำลังลองใหม่" }[window.MH_SYNC_STATE]}</b>` : `💾 ข้อมูลทดลองเก็บในเครื่องนี้`} · ${window.MH_USER ? (ROLES[S.role].staff ? "ข้อมูลลูกค้าปิดบางส่วนสำหรับตำแหน่งนี้" : "ข้อมูลลูกค้าเต็ม") : "ชื่อและเบอร์ลูกค้าปิดบางส่วน"} · ไม่กระทบระบบเดิม</span>
           </div>
@@ -953,7 +957,7 @@
   ]));
   const invitesList = () => (LIVE() ? (window.MH_INVITES || []).filter((i) => i.status === "open") : D.getSet("demoInvites", []));
   const inviteUrl = (code) => `${location.origin}${location.pathname}#invite=${code}`;
-  const roleOpts = () => Object.entries(ROLES).filter(([r]) => r !== "owner" || S.role === "owner").map(([r, v]) => [r, v.name]);
+  const roleOpts = () => Object.entries(ROLES).filter(([r]) => !["owner", "tester"].includes(r) || S.role === "owner").map(([r, v]) => [r, v.name]);
   PAGES.users = () => {
     const all = usersList(), pend = all.filter((u) => !u.active && !u.approved), act = all.filter((u) => u.active || u.approved), inv = invitesList();
     const row = (u) => `<tr><td><b>${esc(u.user)}</b></td><td>${esc(u.name || "")}${u.nick ? ` <span class="faint">(${esc(u.nick)})</span>` : ""}</td><td>${ROLES[u.role] ? pill([ROLES[u.role].name, "info"]) : pill(["ยังไม่กำหนด", "warn"])}</td><td>${u.branch === "ALL" || !u.branch ? "ทุกสาขา" : brName(u.branch)}</td><td>${u.active ? pill(["ใช้งาน", "ok"]) : u.approved ? pill(["ปิดใช้งาน", "muted"]) : pill(["รออนุมัติ", "warn"])}</td><td class="r"><button class="btn sm ${u.active || u.approved ? "" : "primary"}" data-action="userEdit" data-v="${esc(u.user)}">${u.active || u.approved ? "✏️ แก้" : "✅ ตรวจ & อนุมัติ"}</button></td></tr>`;
@@ -1425,6 +1429,7 @@
     const fk = e.target.dataset.f;
     if (fk) { const [o, ...path] = fk.split("."); let obj = S[o]; while (path.length > 1) { const k3 = path.shift(); obj = obj[k3] = obj[k3] || {}; } obj[path[0]] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (fk === "lf.from" || fk === "lf.to" || fk === "fb.staff" || fk === "fb.br" || fk === "fl.br") render(); return; }
     const k2 = e.target.dataset.change; if (!k2) return;
+    if (k2 === "role" && window.MH_USER && window.MH_USER.role !== "tester") return;
     if (k2 === "role") { S.role = e.target.value; S.branch = ROLES[S.role].branch; location.hash = "#/" + HOME[S.role]; render(); return; }
     if (k2 === "pdpa") S.pdpa = e.target.checked; else S[k2] = e.target.value;
     if (k2 === "branch") { S.histPage = 0; S.custPage = 0; S.custSel = null; S.posAppt = null; S.posStylist = ""; }
